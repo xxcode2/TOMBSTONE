@@ -107,6 +107,10 @@ export function mergeRecord(old: PoolRecord, fresh: PoolRecord): PoolRecord {
  * counts with a reported 24h price change (nulls are excluded, never
  * treated as 0) and non-zero 24h volume. Deduped by pool address.
  */
+/** Minimum 24h volume for a pool to rank as a top gainer. Below this,
+ * a +2000% move on cents of volume is noise, not signal. */
+export const MIN_GAINER_VOLUME_USD = 100;
+
 export function deriveTopGainers(pools: PoolRecord[], limit = 20): PoolRecord[] {
   const seen = new Map<string, PoolRecord>();
   for (const p of pools) {
@@ -117,7 +121,7 @@ export function deriveTopGainers(pools: PoolRecord[], limit = 20): PoolRecord[] 
       (p) =>
         p.priceChange24hPct !== null &&
         p.volume24hUsd !== null &&
-        p.volume24hUsd > 0,
+        p.volume24hUsd >= MIN_GAINER_VOLUME_USD,
     )
     .sort((a, b) => (b.priceChange24hPct as number) - (a.priceChange24hPct as number))
     .slice(0, limit);

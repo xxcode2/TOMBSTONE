@@ -200,7 +200,7 @@ export default function Home() {
             </Link>
           </div>
           <p className="mb-3 text-xs text-muted">
-            Ranked by 24h price change among pools with a reported 24h change and non-zero 24h volume — derived live
+            Ranked by 24h price change among pools with a reported 24h change and at least $100 of 24h volume — derived live
             from the trending + fresh lists. No dedicated gainers endpoint exists on the public API, so nothing here
             is a pre-ranked feed.
           </p>

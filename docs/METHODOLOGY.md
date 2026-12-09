@@ -68,7 +68,8 @@ API (verified 2026-12-09: `/top_pools` 404s; `/pools` only sorts by
 h24 volume / tx count). The list is derived live instead: the union of
 the trending list (20 pools) and the fresh list (page 1, 20 pools),
 deduped by pool address, keeping only pools with a reported 24h price
-change and non-zero 24h volume, ranked by 24h price change
+change and 24h volume of at least $100 (below that, a +2000% move on
+cents of volume is noise), ranked by 24h price change
 descending, top 20. Pools with no reported change are excluded — never
 treated as 0%. The CoinGecko `/coins/top_gainers_losers` endpoint is
 not used: it covers listed coins only, not onchain long-tail pools.

@@ -177,6 +177,14 @@ describe("deriveTopGainers", () => {
     expect(rows.map((r) => r.address)).toEqual(["d"]);
   });
 
+  it("excludes huge moves on dust volume (below the $100 floor)", () => {
+    const rows = deriveTopGainers([
+      pool({ address: "a", priceChange24hPct: 2115, volume24hUsd: 0.14 }),
+      pool({ address: "b", priceChange24hPct: 12, volume24hUsd: 500 }),
+    ]);
+    expect(rows.map((r) => r.address)).toEqual(["b"]);
+  });
+
   it("dedupes by pool address, keeping the first occurrence", () => {
     const rows = deriveTopGainers([
       pool({ address: "a", priceChange24hPct: 10, volume24hUsd: 100 }),
