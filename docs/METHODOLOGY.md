@@ -95,6 +95,23 @@ descending, top 20. Pools with no reported change are excluded — never
 treated as 0%. The CoinGecko `/coins/top_gainers_losers` endpoint is
 not used: it covers listed coins only, not onchain long-tail pools.
 
+## Top losers 24h
+
+Same source and rules as Top gainers 24h (union of trending + fresh,
+dedupe, reported 24h change only, 24h volume ≥ $100), ranked by 24h
+price change **ascending** — most negative first, top 20.
+
+## Token icons
+
+Pool objects carry no image. Logos come from one batched call per
+table render — `GET /networks/solana/tokens/multi/{comma-separated
+addresses}` (verified 2026-12-09 on the public tier: 200, `image_url`
+present for every returned token; the plain `/tokens/{comma}` form
+404s — the `/multi/` path segment is required). The lookup is cached
+10 minutes, capped at 8s, and best-effort: when it fails or a token
+has no logo, the table shows the initials tile. No image URL is ever
+guessed.
+
 ## Sample-size policy
 
 Cohorts with n < 10 are flagged **low confidence** everywhere and are

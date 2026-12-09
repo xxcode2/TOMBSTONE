@@ -24,6 +24,7 @@ import {
   poolListResponseSchema,
   poolSchema,
   tokenInfoResponseSchema,
+  tokenListResponseSchema,
   tokenResponseSchema,
   tradesResponseSchema,
   type OhlcvCandle,
@@ -152,6 +153,8 @@ const TTL_MS: Record<string, number> = {
   token: 300_000,
   token_info: 3_600_000,
   token_pools: 300_000,
+  /** Batched token logos (multi endpoint); logos change rarely. */
+  token_icons: 600_000,
   // Trades refresh fast (the autopsy panel polls every 10s) but the
   // upstream calls still go through the shared rate budget + coalescing,
   // so many viewers of one token share a single upstream fetch.
@@ -349,6 +352,42 @@ export async function getToken(tokenAddress: string) {
     const raw = await fetchJson(url);
     return tokenResponseSchema.parse(raw).data;
   });
+}
+
+/**
+ * Real token logos in ONE batched call: GET
+ * /networks/{network}/tokens/multi/{comma-separated addresses}.
+ * Verified live on the public tier 2026-12-09: 200, image_url present
+ * for every returned token (the plain /tokens/{comma} form 404s — the
+ * /multi/ path segment is required). Best-effort: any failure returns
+ * an empty map so callers fall back to initials tiles.
+ */
+export async function getTokenIcons(addresses: string[]): Promise<Record<string, string>> {
+  const unique = [...new Set(addresses.filter(Boolean))].sort();
+  if (unique.length === 0) return {};
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += 30) chunks.push(unique.slice(i, i + 30));
+  const out: Record<string, string> = {};
+  for (const chunk of chunks) {
+    const key = `token_icons:${chunk.join(",")}`;
+    try {
+      const map = await cached(key, "token_icons", async () => {
+        const url = `${baseUrl()}/networks/${NETWORK}/tokens/multi/${chunk.join(",")}`;
+        const raw = await fetchJson(url, 2);
+        const parsed = tokenListResponseSchema.parse(raw);
+        const m: Record<string, string> = {};
+        for (const t of parsed.data) {
+          const img = t.attributes.image_url;
+          if (img) m[t.attributes.address] = img;
+        }
+        return m;
+      });
+      Object.assign(out, map);
+    } catch {
+      // Best-effort only: a failed icon batch must never break the table.
+    }
+  }
+  return out;
 }
 
 export async function getTokenInfo(tokenAddress: string) {

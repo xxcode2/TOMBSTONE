@@ -94,12 +94,16 @@ stay visible. Prices use `fmtPriceUsd` (significant figures —
 percentage points as the API reports it; AGE is relative ("12m",
 "3h", "2d"). Unknown values render "—", never invented.
 
-Token icons: **fallback initials tiles are in use, not real logos.**
-`image_url` exists only on token objects (`tokenAttributesSchema`,
-`tokenInfoAttributesSchema`) — pool objects carry no image, only a
-base-token id in `relationships`. Plumbing real icons would need one
-extra `/tokens/{address}` call per row (20 calls per render), which
-would blow the public-tier rate budget, and guessing icon URLs is
-forbidden. The tile shows the first 1–2 letters of the symbol on a
-violet-tinted circle; if the API ever returns an image per pool, add
-an optional `imageUrl` to `PoolRecord` and render it instead.
+Token icons: **real logos since 2026-12-09, initials tiles as
+fallback.** `image_url` exists only on token objects — pool objects
+carry no image. The earlier blocker (one `/tokens/{address}` call per
+row) is gone: the batched `GET /networks/solana/tokens/multi/{comma-
+separated addresses}` returns logos for up to 30 tokens in ONE call
+(verified live: 200, `image_url` for every returned token). The pools
+route attaches them server-side (cached 10 min, 8s cap, best-effort);
+a missing logo or failed lookup renders the initials tile. The table
+also gained a "market" layout (TOKEN | PRICE | 24H CHANGE | VOLUME
+24H | LIQUIDITY | FDV | AGE) used by the landing Market tabs and the
+Graveyard fresh table, with the 24h change as its own sortable column.
+No watchlist star: there is no watchlist feature, so no fake
+interactivity.

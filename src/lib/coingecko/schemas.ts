@@ -175,6 +175,17 @@ export const tokenResponseSchema = z.object({
   }),
 });
 
+/** Response of GET /networks/{network}/tokens/multi/{addresses}:
+ * one token object per address, each with an image_url when known. */
+export const tokenListResponseSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      attributes: tokenAttributesSchema,
+    }),
+  ),
+});
+
 export const tokenInfoAttributesSchema = z
   .object({
     name: z.string().nullable().optional(),

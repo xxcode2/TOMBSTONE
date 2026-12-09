@@ -49,6 +49,9 @@ export interface PoolRecord {
   lastSeenAt: string;
   /** Daily candles, oldest first, when fetched (retrospective analysis). */
   ohlcv: OhlcvCandle[] | null;
+  /** Real token logo URL when known (batched /tokens/multi lookup);
+   * null/undefined means the initials tile is used instead. */
+  imageUrl?: string | null;
 }
 
 export function dexIdOf(pool: PoolApiObject): string {
@@ -86,6 +89,7 @@ export function poolToRecord(pool: PoolApiObject, now = new Date()): PoolRecord 
     firstSeenAt: now.toISOString(),
     lastSeenAt: now.toISOString(),
     ohlcv: null,
+    imageUrl: null,
   };
 }
 
@@ -105,25 +109,40 @@ export function mergeRecord(old: PoolRecord, fresh: PoolRecord): PoolRecord {
  * /top_pools 404s; /pools only sorts by h24 volume / tx count), so this
  * ranks the union of the trending + fresh lists instead. A pool only
  * counts with a reported 24h price change (nulls are excluded, never
- * treated as 0) and non-zero 24h volume. Deduped by pool address.
+ * treated as 0) and 24h volume of at least $100. Deduped by pool address.
  */
-/** Minimum 24h volume for a pool to rank as a top gainer. Below this,
- * a +2000% move on cents of volume is noise, not signal. */
+/** Minimum 24h volume for a pool to rank as a top gainer or loser.
+ * Below this, a +2000% move on cents of volume is noise, not signal. */
 export const MIN_GAINER_VOLUME_USD = 100;
 
-export function deriveTopGainers(pools: PoolRecord[], limit = 20): PoolRecord[] {
+/** Shared mover filter: dedupe by pool address, keep only pools with a
+ * reported 24h price change and 24h volume at or above the floor. */
+function moversBase(pools: PoolRecord[]): PoolRecord[] {
   const seen = new Map<string, PoolRecord>();
   for (const p of pools) {
     if (!seen.has(p.address)) seen.set(p.address, p);
   }
-  return [...seen.values()]
-    .filter(
-      (p) =>
-        p.priceChange24hPct !== null &&
-        p.volume24hUsd !== null &&
-        p.volume24hUsd >= MIN_GAINER_VOLUME_USD,
-    )
+  return [...seen.values()].filter(
+    (p) =>
+      p.priceChange24hPct !== null &&
+      p.volume24hUsd !== null &&
+      p.volume24hUsd >= MIN_GAINER_VOLUME_USD,
+  );
+}
+
+export function deriveTopGainers(pools: PoolRecord[], limit = 20): PoolRecord[] {
+  return moversBase(pools)
     .sort((a, b) => (b.priceChange24hPct as number) - (a.priceChange24hPct as number))
+    .slice(0, limit);
+}
+
+/**
+ * Derive top losers: same source and rules as deriveTopGainers, ranked
+ * by 24h price change ascending (most negative first).
+ */
+export function deriveTopLosers(pools: PoolRecord[], limit = 20): PoolRecord[] {
+  return moversBase(pools)
+    .sort((a, b) => (a.priceChange24hPct as number) - (b.priceChange24hPct as number))
     .slice(0, limit);
 }
 

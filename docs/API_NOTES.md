@@ -30,7 +30,8 @@ falling back to stored data — there is nothing stored to fall back on.
 |---|---|
 | `GET /networks/solana/new_pools?page=N` | Live ticker, fresh-cohort stats. Sorted by creation desc, 20/page. |
 | `GET /networks/solana/trending_pools` | "Notable survivors" strip. Top pools by volume. |
-| _Derived from trending + fresh lists_ | Top gainers 24h, ranked by 24h price change (see `docs/METHODOLOGY.md`). |
+| _Derived from trending + fresh lists_ | Top gainers 24h (change desc) and Top losers 24h (change asc), ranked by 24h price change (see `docs/METHODOLOGY.md`). |
+| `GET /networks/solana/tokens/multi/{addresses}` | Real token logos for the tables: one batched call for up to 30 tokens, `image_url` per token (verified 2026-12-09: 200; the plain `/tokens/{comma}` form 404s). Best-effort, cached 10 min; initials tiles when missing. |
 | `GET /networks/solana/dexes` | DEX list (raydium, orca, raydium-clmm, fluxbeam, meteora, dexlab, daos-fun, pumpswap, …). |
 | `GET /networks/solana/dexes/{dex}/pools?page=N` | Established sample per DEX — sorted by reserve desc, includes pools days/weeks old. League table + retrospective cohorts. |
 | `GET /networks/solana/pools/{address}` | Single pool: price, FDV, market cap, `reserve_in_usd`, volume windows, `pool_created_at`, dex via `relationships.dex.data.id`. |

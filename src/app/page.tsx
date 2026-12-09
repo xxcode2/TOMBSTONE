@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { fmtPct, fmtUsd } from "@/lib/survival/definitions";
 import { useApi, type CohortsResponse, type PoolsResponse } from "@/components/api";
 import AttributionBadge from "@/components/AttributionBadge";
@@ -29,6 +29,25 @@ export default function Home() {
   const pools = useApi<PoolsResponse>("/api/pools?kind=new", 60_000);
   const trending = useApi<PoolsResponse>("/api/pools?kind=trending", 60_000);
   const gainers = useApi<PoolsResponse>("/api/pools?kind=gainers", 60_000);
+  const losers = useApi<PoolsResponse>("/api/pools?kind=losers", 60_000);
+  // One tabbed Market table: each kind is fetched once on mount and kept
+  // in its hook's state, so switching tabs never refetches.
+  const [marketTab, setMarketTab] = useState<"trending" | "gainers" | "losers" | "fresh">("trending");
+  const marketFeeds = { trending, gainers, losers, fresh: pools } as const;
+  const marketLabels = { trending: "Trending", gainers: "Top Gainers", losers: "Top Losers", fresh: "Fresh Launches" } as const;
+  const marketCaptions = {
+    trending: "Trending Solana pools",
+    gainers: "Top gaining Solana pools in the last 24 hours",
+    losers: "Top losing Solana pools in the last 24 hours",
+    fresh: "Fresh Solana pools, newest first",
+  } as const;
+  const marketEmpty = {
+    trending: { title: "No trending tokens right now", body: "The trending feed returned nothing. Try again in a minute." },
+    gainers: { title: "No gainers right now", body: "No pool in the trending + fresh lists has a reported 24h price change with volume. Try again in a minute." },
+    losers: { title: "No losers right now", body: "No pool in the trending + fresh lists has a reported 24h price change with volume. Try again in a minute." },
+    fresh: { title: "No fresh pools right now", body: "The newest-pools feed returned nothing. Try again in a minute." },
+  } as const;
+  const activeFeed = marketFeeds[marketTab];
 
   const league = cohorts.data?.league ?? [];
   const s7 = league.filter((r) => r.survival7d !== null && !r.lowConfidence).map((r) => r.survival7d as number);
@@ -162,60 +181,55 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Trending tokens */}
-      <section aria-label="Trending tokens">
-        <GlassCard label="Trending tokens">
+      {/* Market — one tabbed table: Trending | Top Gainers | Top Losers | Fresh Launches */}
+      <section aria-label="Market">
+        <GlassCard label="Market">
           <div className="mb-3 flex items-center justify-between gap-4">
-            <h2 className="font-display text-xl font-bold">Trending tokens</h2>
-            <Link href="/graveyard" className="btn btn-sm">
-              Full graveyard →
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-spectral">Market</p>
+            <Link href="/graveyard" className="text-sm font-semibold text-spectral hover:underline">
+              Open Screener →
             </Link>
           </div>
-          <p className="mb-3 text-xs text-muted">
-            Live from /api/pools?kind=trending — the pools GeckoTerminal ranks as trending right now.
-          </p>
-          {trending.status === "loading" ? (
-            <div className="shimmer h-40 rounded-lg" />
-          ) : trending.status === "error" ? (
-            <ErrorState title="Trending tokens unavailable" message={trending.error?.message} onRetry={trending.retry} rateLimited={trending.error?.status === 429} />
-          ) : trending.data && trending.data.pools.length > 0 ? (
-            <PoolTable pools={trending.data.pools} limit={10} caption="Trending Solana pools" defaultSort="ranked" />
-          ) : (
-            <EmptyState title="No trending tokens right now" body="The trending feed returned nothing. Try again in a minute." />
-          )}
-          <p className="mt-3 text-xs text-muted">
-            <AttributionBadge /> · refreshed every 60s
-            {trending.updatedAt ? ` · last updated ${new Date(trending.updatedAt).toLocaleTimeString()}` : ""}
-          </p>
-        </GlassCard>
-      </section>
-
-      {/* Top gainers 24h */}
-      <section aria-label="Top gainers 24h">
-        <GlassCard label="Top gainers 24h">
-          <div className="mb-3 flex items-center justify-between gap-4">
-            <h2 className="font-display text-xl font-bold">Top gainers 24h (from trending + fresh pools)</h2>
-            <Link href="/graveyard" className="btn btn-sm">
-              Full graveyard →
-            </Link>
+          <div className="mb-3 flex gap-1 overflow-x-auto rounded-lg border border-white/10 bg-white/[0.02] p-1" role="tablist" aria-label="Market lists">
+            {(Object.keys(marketLabels) as (keyof typeof marketLabels)[]).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={marketTab === tab}
+                onClick={() => setMarketTab(tab)}
+                className={`flex-1 whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold ${
+                  marketTab === tab ? "border border-spectral/50 bg-spectral/10 text-ink" : "text-muted hover:text-ink"
+                }`}
+              >
+                {marketLabels[tab]}
+              </button>
+            ))}
           </div>
-          <p className="mb-3 text-xs text-muted">
-            Ranked by 24h price change among pools with a reported 24h change and at least $100 of 24h volume — derived live
-            from the trending + fresh lists. No dedicated gainers endpoint exists on the public API, so nothing here
-            is a pre-ranked feed.
-          </p>
-          {gainers.status === "loading" ? (
+          {activeFeed.status === "loading" ? (
             <div className="shimmer h-40 rounded-lg" />
-          ) : gainers.status === "error" ? (
-            <ErrorState title="Top gainers unavailable" message={gainers.error?.message} onRetry={gainers.retry} rateLimited={gainers.error?.status === 429} />
-          ) : gainers.data && gainers.data.pools.length > 0 ? (
-            <PoolTable pools={gainers.data.pools} limit={10} caption="Top gaining Solana pools in the last 24 hours" defaultSort="ranked" />
+          ) : activeFeed.status === "error" ? (
+            <ErrorState
+              title={`${marketLabels[marketTab]} unavailable`}
+              message={activeFeed.error?.message}
+              onRetry={activeFeed.retry}
+              rateLimited={activeFeed.error?.status === 429}
+            />
+          ) : activeFeed.data && activeFeed.data.pools.length > 0 ? (
+            <PoolTable
+              pools={activeFeed.data.pools}
+              limit={10}
+              caption={marketCaptions[marketTab]}
+              defaultSort={marketTab === "fresh" ? "newest" : "ranked"}
+              layout="market"
+            />
           ) : (
-            <EmptyState title="No gainers right now" body="No pool in the trending + fresh lists has a reported 24h price change with volume. Try again in a minute." />
+            <EmptyState title={marketEmpty[marketTab].title} body={marketEmpty[marketTab].body} />
           )}
           <p className="mt-3 text-xs text-muted">
-            <AttributionBadge /> · refreshed every 60s
-            {gainers.updatedAt ? ` · last updated ${new Date(gainers.updatedAt).toLocaleTimeString()}` : ""}
+            Gainers &amp; losers are derived live from the trending + fresh lists (no dedicated endpoint exists on the
+            public API); trending and fresh launches are direct feeds. <AttributionBadge /> · refreshed every 60s
+            {activeFeed.updatedAt ? ` · last updated ${new Date(activeFeed.updatedAt).toLocaleTimeString()}` : ""}
           </p>
         </GlassCard>
       </section>
@@ -250,37 +264,6 @@ export default function Home() {
         )}
       </section>
 
-      {/* Fresh launches */}
-      <section aria-label="Fresh launches">
-        <GlassCard label="Fresh launches">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-xl font-bold">Fresh off the press</h2>
-            <Link href="/graveyard" className="text-sm font-semibold text-spectral hover:underline">See all →</Link>
-          </div>
-          {pools.status === "loading" ? (
-            <div className="space-y-2">{[0, 1, 2, 3].map((i) => <div key={i} className="shimmer h-10 rounded-lg" />)}</div>
-          ) : pools.status === "error" ? (
-            <ErrorState title="Fresh pools unavailable" message={pools.error?.message} onRetry={pools.retry} rateLimited={pools.error?.status === 429} />
-          ) : pools.data && pools.data.pools.length > 0 ? (
-            <ul className="divide-y divide-white/5">
-              {pools.data.pools.slice(0, 8).map((p) => (
-                <li key={p.address}>
-                  <Link href={`/autopsy/${p.baseTokenAddress}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 hover:bg-white/[0.02]">
-                    <span className="font-semibold">{p.baseTokenSymbol ?? p.name}</span>
-                    <span className="text-xs text-muted">{p.dexId}</span>
-                    <span className="tnum text-sm text-muted">FDV {fmtUsd(p.fdvUsd)} · 24h vol {fmtUsd(p.volume24hUsd)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState title="No fresh pools right now" body="The newest-pools feed returned nothing. Try again in a minute." />
-          )}
-          <p className="mt-3 text-xs text-muted">
-            <AttributionBadge /> · refreshed every 60s · {pools.updatedAt ? `last updated ${new Date(pools.updatedAt).toLocaleTimeString()}` : ""}
-          </p>
-        </GlassCard>
-      </section>
     </div>
   );
 }

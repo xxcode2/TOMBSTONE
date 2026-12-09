@@ -180,7 +180,7 @@ export default function GraveyardPage() {
             ) : pools.status === "error" ? (
               <ErrorState title="Fresh pools unavailable" message={pools.error?.message} onRetry={pools.retry} rateLimited={pools.error?.status === 429} />
             ) : freshFiltered.length > 0 ? (
-              <PoolTable pools={freshFiltered} limit={30} caption="Fresh Solana pools, newest first unless sorted by price" />
+              <PoolTable pools={freshFiltered} limit={30} caption="Fresh Solana pools, newest first unless sorted by price" layout="market" />
             ) : (
               <EmptyState title="No fresh pools match" body="Lower the minimum liquidity or pick another launchpad." />
             )}
