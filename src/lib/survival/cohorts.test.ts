@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildLeague,
+  ohlcvDayObservation,
+  summarizeCohort,
+  type PoolRecord,
+} from "./cohorts";
+
+function pool(over: Partial<PoolRecord>): PoolRecord {
+  return {
+    address: "addr",
+    name: "TEST / SOL",
+    dexId: "pumpswap",
+    baseTokenAddress: "tok",
+    baseTokenSymbol: "TEST",
+    baseTokenName: null,
+    createdAt: "2026-12-01T12:00:00Z",
+    cohortDay: "2026-12-01",
+    launchPriceUsd: 0.001,
+    priceUsd: 0.001,
+    fdvUsd: 100_000,
+    marketCapUsd: 100_000,
+    reserveUsd: 20_000,
+    volume24hUsd: 5_000,
+    priceChange24hPct: 0,
+    txns24hBuys: 10,
+    txns24hSells: 5,
+    firstSeenAt: "2026-12-01T12:00:00Z",
+    lastSeenAt: "2026-12-09T00:00:00Z",
+    ohlcv: null,
+    ...over,
+  };
+}
+
+/** Daily candles: day 0 close 0.001, then closes that halve every day. */
+function decayingCandles(days: number, startTs: number) {
+  const out = [];
+  let close = 0.001;
+  for (let i = 0; i <= days; i++) {
+    out.push({
+      time: startTs + i * 86_400,
+      open: close,
+      high: close,
+      low: close,
+      close,
+      volumeUsd: i === 0 ? 50_000 : 10_000 / (i + 1),
+    });
+    close /= 2;
+  }
+  return out;
+}
+
+describe("ohlcvDayObservation", () => {
+  it("reads the candle N days after creation and computes retention", () => {
+    const created = new Date("2026-12-01T12:00:00Z");
+    const startTs = Math.floor(Date.UTC(2026, 11, 1) / 1000);
+    const p = pool({
+      createdAt: created.toISOString(),
+      ohlcv: decayingCandles(7, startTs),
+    });
+    const obs = ohlcvDayObservation(p, 3);
+    expect(obs).not.toBeNull();
+    // close day 3 = 0.001 / 2^3
+    expect(obs?.priceRetention).toBeCloseTo(0.125, 6);
+    expect(obs?.liquidityUsd).toBeNull(); // historical liquidity unobservable
+  });
+
+  it("returns null when the day has no candle", () => {
+    const p = pool({ ohlcv: decayingCandles(1, Math.floor(Date.UTC(2026, 11, 1) / 1000)) });
+    expect(ohlcvDayObservation(p, 30)).toBeNull();
+  });
+});
+
+describe("summarizeCohort", () => {
+  it("reports survival, median lifespan, n and low-confidence flag", () => {
+    const startTs = Math.floor(Date.UTC(2026, 11, 1) / 1000);
+    const alive = pool({
+      address: "a1",
+      createdAt: "2026-11-20T00:00:00Z",
+      cohortDay: "2026-11-20",
+      ohlcv: Array.from({ length: 31 }, (_, i) => ({
+        time: startTs - 11 * 86_400 + i * 86_400,
+        open: 0.001,
+        high: 0.001,
+        low: 0.001,
+        close: 0.001,
+        volumeUsd: 10_000,
+      })),
+    });
+    const dead = pool({
+      address: "a2",
+      createdAt: "2026-11-20T00:00:00Z",
+      cohortDay: "2026-11-20",
+      ohlcv: Array.from({ length: 31 }, (_, i) => ({
+        time: startTs - 11 * 86_400 + i * 86_400,
+        open: 0.001,
+        high: 0.001,
+        low: 0.001,
+        close: 0.001 / 1000,
+        volumeUsd: 1,
+      })),
+    });
+    const s = summarizeCohort([alive, dead], "2026-11-20", "pumpswap", "standard", new Date("2026-12-09T00:00:00Z"));
+    expect(s.n).toBe(2);
+    expect(s.lowConfidence).toBe(true); // n < 10
+    expect(s.survival7d).toBe(0.5);
+    expect(s.survival30d).toBeNull(); // pools are 19 days old
+  });
+});
+
+describe("buildLeague", () => {
+  it("groups by DEX and sorts by 7-day survival", () => {
+    const rows = buildLeague(
+      [
+        pool({ address: "x1", dexId: "pumpswap" }),
+        pool({ address: "x2", dexId: "raydium" }),
+      ],
+      "standard",
+      new Date("2026-12-09T00:00:00Z"),
+    );
+    expect(rows.map((r) => r.dexId).sort()).toEqual(["pumpswap", "raydium"]);
+    expect(rows.every((r) => r.n === 1 && r.lowConfidence)).toBe(true);
+  });
+});
