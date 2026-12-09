@@ -333,13 +333,19 @@ function zParseSinglePool(raw: unknown): PoolApiObject {
 
 const zSinglePoolResponse = z.object({ data: poolSchema });
 
+/**
+ * Pool OHLCV candles. GeckoTerminal serves day / hour / minute
+ * granularities at /ohlcv/{timeframe}; a pool launched today has no
+ * daily candles yet, so callers fall back to hour, then minute.
+ * `timeframe` defaults to "day" — existing callers are unaffected.
+ */
 export async function getPoolOhlcv(
   poolAddress: string,
-  opts: { aggregate?: number; limit?: number; currency?: string } = {},
+  opts: { aggregate?: number; limit?: number; currency?: string; timeframe?: "day" | "hour" | "minute" } = {},
 ): Promise<OhlcvCandle[]> {
-  const { aggregate = 1, limit = 30, currency = "usd" } = opts;
-  const url = `${baseUrl()}/networks/${NETWORK}/pools/${poolAddress}/ohlcv/day${qs({ aggregate, limit, currency })}`;
-  return cached(`ohlcv:${poolAddress}:${aggregate}:${limit}`, "ohlcv", async () => {
+  const { aggregate = 1, limit = 30, currency = "usd", timeframe = "day" } = opts;
+  const url = `${baseUrl()}/networks/${NETWORK}/pools/${poolAddress}/ohlcv/${timeframe}${qs({ aggregate, limit, currency })}`;
+  return cached(`ohlcv:${timeframe}:${poolAddress}:${aggregate}:${limit}`, "ohlcv", async () => {
     const raw = await fetchJson(url);
     ohlcvResponseSchema.parse(raw);
     return parseOhlcv(raw);

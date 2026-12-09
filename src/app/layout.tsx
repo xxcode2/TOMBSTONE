@@ -13,6 +13,8 @@ const sans = Inter({ variable: "--font-sans", subsets: ["latin"] });
 const mono = JetBrains_Mono({ variable: "--font-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
+  // Absolute base so relative OG URLs resolve to the live site.
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://tombstone-psi.vercel.app"),
   title: "TOMBSTONE — Solana Token Survival Index",
   description:
     "Every Solana token leaves a record. TOMBSTONE tracks which tokens survive launch — and which die — with live cohort survival curves from CoinGecko data.",
@@ -20,6 +22,11 @@ export const metadata: Metadata = {
     title: "TOMBSTONE — Solana Token Survival Index",
     description: "Most Solana tokens die within days. We keep the receipts.",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "TOMBSTONE — Solana Token Survival Index",
+    description: "Most Solana tokens die within days. We keep the receipts.",
   },
 };
 

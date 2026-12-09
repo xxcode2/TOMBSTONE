@@ -2,11 +2,23 @@
  * GET /api/card/[address] — Tombstone share card as a 1200×630 PNG
  * (next/og ImageResponse). Same verdict + stats as the autopsy page,
  * with CoinGecko attribution baked into the image.
+ *
+ * Design matches the reference Tombstone card: an arched frame with
+ * the neon tombstone brand art on top, "HERE LIES", token name +
+ * $SYMBOL, birth—present dates, "Lived Xd and counting", the verdict
+ * badge, three stat boxes (LIQUIDITY / 24H VOLUME / PRICE KEPT) and a
+ * "Data by CoinGecko · tombstone" footer. The brand art is embedded
+ * as a data URI from public/images/tombstone-card.png (a 320px
+ * downscale of the brand PNG) so Satori can render it without any
+ * network fetch; if the file is missing the card still renders
+ * without the art rather than failing.
  */
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { ImageResponse } from "next/og";
 import { dataSourceLabel } from "@/lib/coingecko/client";
 import { buildAutopsy, isValidSolanaAddress } from "@/lib/survival/autopsy";
-import { CAUSE_LABELS, fmtPct, fmtUsd } from "@/lib/survival/definitions";
+import { fmtPct, fmtUsd } from "@/lib/survival/definitions";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -16,6 +28,21 @@ const VERDICT_COLOR: Record<string, string> = {
   "ON LIFE SUPPORT": "#FFB020",
   DEAD: "#FF4D5E",
 };
+
+/** Brand art as a data URI, read once and cached for the process. */
+let artDataUri: string | null | undefined;
+async function tombstoneArt(): Promise<string | null> {
+  if (artDataUri !== undefined) return artDataUri;
+  try {
+    const buf = await readFile(
+      path.join(process.cwd(), "public/images/tombstone-card.png"),
+    );
+    artDataUri = `data:image/png;base64,${buf.toString("base64")}`;
+  } catch {
+    artDataUri = null;
+  }
+  return artDataUri;
+}
 
 export async function GET(
   _req: Request,
@@ -34,22 +61,26 @@ export async function GET(
   if (!report.token && !report.pool) {
     return new Response("not found", { status: 404 });
   }
+  const art = await tombstoneArt();
   const color = VERDICT_COLOR[report.verdict] ?? "#8A93A6";
   const name = report.name ?? "Unknown token";
   const symbol = report.symbol ?? "";
-  const age =
-    report.ageDays === 0
-      ? "born today"
-      : report.ageDays === 1
-        ? "1 day old"
-        : `${report.ageDays} days old`;
-  const lifespan = report.lifespan.censored
-    ? `alive ${report.lifespan.days}d and counting`
-    : `lived ${report.lifespan.days}d`;
-  const retention =
-    report.priceRetention !== null
-      ? `${(report.priceRetention * 100).toFixed(1)}% of launch price`
-      : "price history unknown";
+  const born = report.pool?.createdAt?.slice(0, 10) ?? "unknown";
+  const end = report.lifespan.censored
+    ? "present"
+    : report.deathDay !== null && report.pool?.createdAt
+      ? new Date(
+          new Date(report.pool.createdAt).getTime() +
+            report.deathDay * 86_400_000,
+        )
+          .toISOString()
+          .slice(0, 10)
+      : "unknown";
+  const lived = report.lifespan.censored
+    ? `Lived ${report.lifespan.days}d and counting`
+    : `Lived ${report.lifespan.days}d`;
+  // Long names shrink so the card never overflows its arch.
+  const nameSize = name.length > 28 ? 26 : name.length > 20 ? 32 : 42;
 
   return new ImageResponse(
     (
@@ -58,69 +89,91 @@ export async function GET(
           width: "100%",
           height: "100%",
           display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
+          alignItems: "center",
+          justifyContent: "center",
           background: "#07080B",
           color: "#E8ECF4",
-          padding: 56,
           fontFamily: "sans-serif",
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ fontSize: 22, letterSpacing: 4, color: "#8A93A6" }}>
-              TOMBSTONE · SOLANA TOKEN AUTOPSY
-            </div>
-            <div style={{ fontSize: 64, fontWeight: 800, marginTop: 12 }}>
-              {`${name} ${symbol}`}
-            </div>
-            <div style={{ fontSize: 26, color: "#8A93A6", marginTop: 8 }}>
-              {`Born ${report.pool?.createdAt?.slice(0, 10) ?? "unknown"} · ${age} · ${lifespan}`}
-            </div>
+        <div
+          style={{
+            width: 640,
+            height: 606,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            borderTopLeftRadius: 320,
+            borderTopRightRadius: 320,
+            borderBottomLeftRadius: 20,
+            borderBottomRightRadius: 20,
+            border: "1px solid rgba(255,255,255,0.12)",
+            background:
+              "linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02))",
+            paddingTop: 28,
+          }}
+        >
+          {art ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={art} alt="" width={160} height={153} />
+          ) : null}
+          <div style={{ fontSize: 15, letterSpacing: 6, color: "#8A93A6", marginTop: 8 }}>
+            HERE LIES
           </div>
+          <div style={{ fontSize: nameSize, fontWeight: 800, marginTop: 6 }}>
+            {name}
+          </div>
+          {symbol ? (
+            <div style={{ fontSize: 22, color: "#7C5CFF", marginTop: 2 }}>
+              {`$${symbol}`}
+            </div>
+          ) : null}
+          <div style={{ fontSize: 16, color: "#8A93A6", marginTop: 6 }}>
+            {`${born} — ${end}`}
+          </div>
+          <div style={{ fontSize: 18, marginTop: 4 }}>{lived}</div>
           <div
             style={{
-              border: `4px solid ${color}`,
+              border: `3px solid ${color}`,
               color,
-              borderRadius: 12,
-              padding: "10px 22px",
-              fontSize: 30,
+              borderRadius: 10,
+              padding: "6px 20px",
+              fontSize: 22,
               fontWeight: 800,
-              transform: "rotate(-3deg)",
+              marginTop: 12,
+              transform: "rotate(-2deg)",
             }}
           >
             {report.verdict}
           </div>
-        </div>
-        <div style={{ display: "flex", gap: 48 }}>
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={{ fontSize: 20, color: "#8A93A6" }}>LIQUIDITY</span>
-            <span style={{ fontSize: 40, fontWeight: 700 }}>
-              {fmtUsd(report.pool?.reserveUsd ?? report.token?.totalReserveUsd ?? null)}
-            </span>
+          <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
+            {(
+              [
+                ["LIQUIDITY", fmtUsd(report.pool?.reserveUsd ?? report.token?.totalReserveUsd ?? null)],
+                ["24H VOLUME", fmtUsd(report.token?.volume24hUsd ?? report.pool?.volume24hUsd ?? null)],
+                ["PRICE KEPT", fmtPct(report.priceRetention)],
+              ] as Array<[string, string]>
+            ).map(([label, value]) => (
+              <div
+                key={label}
+                style={{
+                  width: 176,
+                  display: "flex",
+                  flexDirection: "column",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  borderRadius: 10,
+                  background: "rgba(255,255,255,0.03)",
+                  padding: 10,
+                }}
+              >
+                <span style={{ fontSize: 11, letterSpacing: 2, color: "#8A93A6" }}>{label}</span>
+                <span style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>{value}</span>
+              </div>
+            ))}
           </div>
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={{ fontSize: 20, color: "#8A93A6" }}>24H VOLUME</span>
-            <span style={{ fontSize: 40, fontWeight: 700 }}>
-              {fmtUsd(report.token?.volume24hUsd ?? report.pool?.volume24hUsd ?? null)}
-            </span>
+          <div style={{ fontSize: 13, color: "#8A93A6", marginTop: 12 }}>
+            Data by CoinGecko · tombstone
           </div>
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={{ fontSize: 20, color: "#8A93A6" }}>PRICE RETAINED</span>
-            <span style={{ fontSize: 40, fontWeight: 700 }}>{retention}</span>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={{ fontSize: 20, color: "#8A93A6" }}>CAUSE</span>
-            <span style={{ fontSize: 28, fontWeight: 700 }}>
-              {report.causes.length > 0
-                ? report.causes.map((c) => CAUSE_LABELS[c as keyof typeof CAUSE_LABELS] ?? c).join(" · ")
-                : "—"}
-            </span>
-          </div>
-        </div>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "#8A93A6" }}>
-          <span>Every token leaves a record. · tombstone</span>
-          <span>{`Data by CoinGecko · ${fmtPct(report.cohort?.survival30d) !== "—" ? `${fmtPct(report.cohort?.survival30d)} of its cohort survived 30d` : "cohort data pending"}`}</span>
         </div>
       </div>
     ),

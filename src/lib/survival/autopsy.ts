@@ -31,10 +31,51 @@ import {
 } from "./cohorts";
 
 export interface AutopsyTimelinePoint {
-  date: string; // YYYY-MM-DD
+  /** Display label: a date for daily candles, "YYYY-MM-DD HH:00" for
+   * hourly, "YYYY-MM-DD HH:MM" for minute candles. */
+  date: string;
   closeUsd: number;
   volumeUsd: number;
   alive: boolean | null; // null when the day cannot be judged
+}
+
+/** Granularity of the timeline chart. Daily when the pool has daily
+ * candles; hourly/minute when it launched too recently for any. */
+export type TimelineGranularity = "day" | "hour" | "minute";
+
+/** Label for one candle at the chart's granularity. */
+export function candleLabel(time: number, granularity: TimelineGranularity): string {
+  const d = new Date(time * 1000);
+  const date = d.toISOString().slice(0, 10);
+  if (granularity === "day") return date;
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return granularity === "hour" ? `${date} ${hh}:00` : `${date} ${hh}:${mm}`;
+}
+
+/**
+ * Pure: candles -> chart points. `alive` uses the Standard
+ * thresholds' volume floor + 1% retention rule. The launch price is
+ * the baseline; when it is unknown every point is unjudged (null),
+ * never assumed alive or dead.
+ */
+export function candlesToTimeline(
+  candles: Array<{ time: number; close: number; volumeUsd: number }>,
+  granularity: TimelineGranularity,
+  launchPriceUsd: number | null,
+): AutopsyTimelinePoint[] {
+  return candles.map((c) => {
+    const obs =
+      launchPriceUsd && launchPriceUsd > 0
+        ? { volumeUsd: c.volumeUsd, priceRetention: c.close / launchPriceUsd }
+        : null;
+    return {
+      date: candleLabel(c.time, granularity),
+      closeUsd: c.close,
+      volumeUsd: c.volumeUsd,
+      alive: obs ? obs.volumeUsd >= 100 && (obs.priceRetention ?? 0) >= 0.01 : null,
+    };
+  });
 }
 
 export interface SecurityFlag {
@@ -149,6 +190,10 @@ export interface AutopsyReport {
   launchPriceUsd: number | null;
   priceRetention: number | null;
   timeline: AutopsyTimelinePoint[];
+  /** Granularity of `timeline` — "day" normally, "hour"/"minute" for
+   * pools too young for daily candles. The page labels the chart with
+   * this so an hourly chart is never mistaken for daily history. */
+  timelineGranularity: TimelineGranularity;
   aliveAt: Partial<Record<SurvivalDay, boolean>>;
   cohort: {
     day: string;
@@ -195,42 +240,54 @@ export async function buildAutopsy(
   const main = records[0] ?? null;
 
   let timeline: AutopsyTimelinePoint[] = [];
+  let timelineGranularity: TimelineGranularity = "day";
   let launchPriceUsd: number | null = null;
   let aliveAt: Partial<Record<SurvivalDay, boolean>> = {};
   let death: number | null = null;
   let lifespan = { days: 0, censored: true };
 
   if (main) {
-    const candles = await getPoolOhlcv(main.address, { limit: 365 }).catch(
+    const daily = await getPoolOhlcv(main.address, { limit: 365 }).catch(
       () => [],
     );
-    main.ohlcv = candles;
-    if (candles.length > 0) {
-      launchPriceUsd = candles[0].close;
+    main.ohlcv = daily;
+    // A pool launched today has no daily candles yet: fall back to
+    // hourly, then minute candles so the timeline is not empty. The
+    // fallback feeds only the chart + launch price; survival math
+    // (aliveAt / death / lifespan) stays daily-only via main.ohlcv.
+    let displayCandles = daily;
+    if (daily.length < 2) {
+      const hourly = await getPoolOhlcv(main.address, {
+        timeframe: "hour",
+        limit: 72,
+      }).catch(() => []);
+      if (hourly.length >= 2) {
+        displayCandles = hourly;
+        timelineGranularity = "hour";
+      } else {
+        const minute = await getPoolOhlcv(main.address, {
+          timeframe: "minute",
+          limit: 120,
+        }).catch(() => []);
+        if (minute.length >= 2) {
+          displayCandles = minute;
+          timelineGranularity = "minute";
+        }
+      }
+    }
+    if (daily.length > 0) {
+      launchPriceUsd = daily[0].close;
       main.launchPriceUsd = launchPriceUsd;
       aliveAt = aliveAtDays(main, "standard");
       death = deathDay(main);
       lifespan = lifespanDays(main);
-      timeline = candles.map((c) => {
-        const date = new Date(c.time * 1000).toISOString().slice(0, 10);
-        const obs =
-          launchPriceUsd && launchPriceUsd > 0
-            ? {
-                liquidityUsd: null,
-                volumeUsd: c.volumeUsd,
-                priceRetention: c.close / launchPriceUsd,
-              }
-            : null;
-        return {
-          date,
-          closeUsd: c.close,
-          volumeUsd: c.volumeUsd,
-          alive: obs
-            ? obs.volumeUsd >= 100 && (obs.priceRetention ?? 0) >= 0.01
-            : null,
-        };
-      });
+    } else if (displayCandles.length > 0) {
+      // No daily history: the first observed close is the honest
+      // launch-price baseline for price retention.
+      launchPriceUsd = displayCandles[0].close;
+      main.launchPriceUsd = launchPriceUsd;
     }
+    timeline = candlesToTimeline(displayCandles, timelineGranularity, launchPriceUsd);
   }
 
   const verdict = main ? verdictOf(main, "standard") : null;
@@ -350,6 +407,7 @@ export async function buildAutopsy(
     launchPriceUsd,
     priceRetention,
     timeline,
+    timelineGranularity,
     aliveAt,
     cohort,
     cohortNote,
