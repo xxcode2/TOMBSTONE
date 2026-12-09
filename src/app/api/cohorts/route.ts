@@ -36,7 +36,9 @@ export async function GET(req: Request) {
     const league = buildLeague(pools, strictness, now);
 
     // Cohort summaries: one per (launch day, dex) for enriched pools
-    // from the last 14 days, plus nothing invented for older days.
+    // from the last 31 days — a cohort needs to be ~30 days old before
+    // its day-30 point is measurable, so the window must reach back
+    // that far. Nothing invented for older days.
     const byKey = new Map<string, typeof pools>();
     for (const p of pools) {
       if (!p.ohlcv || p.ohlcv.length < 2) continue;
@@ -45,7 +47,7 @@ export async function GET(req: Request) {
       list.push(p);
       byKey.set(key, list);
     }
-    const cutoff = new Date(now.getTime() - 14 * 86_400_000)
+    const cutoff = new Date(now.getTime() - 31 * 86_400_000)
       .toISOString()
       .slice(0, 10);
     const cohorts = [...byKey.entries()]
@@ -90,7 +92,7 @@ export async function GET(req: Request) {
       coverage: {
         enrichedPools: ds.enrichedCount,
         establishedPools: ds.established.length,
-        note: "Day-14/day-30 survival is measured only over the OHLCV-enriched subset (top pools per DEX). Small n is flagged low-confidence; nothing is extrapolated.",
+        note: "Day-14/day-30 survival is measured only over the OHLCV-enriched subset (prime-age pools per DEX, plus Pro-tier Megafilter age windows). Small n is flagged low-confidence; nothing is extrapolated.",
       },
       errors: ds.errors,
     });

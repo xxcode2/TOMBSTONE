@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLeague,
+  cohortPercentile,
   deriveTopGainers,
   ohlcvDayObservation,
   summarizeCohort,
@@ -150,6 +151,51 @@ describe("buildLeague", () => {
     expect(rows[0].survival7dN).toBe(2);
     // n=2 measured is below the 10-pool bar: must not rank as "safest".
     expect(rows[0].lowConfidence).toBe(true);
+  });
+});
+
+describe("cohortPercentile", () => {
+  it("ranks the token against same-day peers; peers without launch price count toward n but not the percentile", () => {
+    const mine = pool({
+      address: "mine",
+      createdAt: "2026-11-20T00:00:00Z",
+      cohortDay: "2026-11-20",
+      launchPriceUsd: 0.001,
+      priceUsd: 0.002,
+    });
+    const peers = [
+      pool({ address: "p1", createdAt: "2026-11-20T00:00:00Z", cohortDay: "2026-11-20", launchPriceUsd: 0.001, priceUsd: 0.001 }),
+      pool({ address: "p2", createdAt: "2026-11-20T00:00:00Z", cohortDay: "2026-11-20", launchPriceUsd: 0.001, priceUsd: 0.0005 }),
+      pool({ address: "p3", createdAt: "2026-11-20T00:00:00Z", cohortDay: "2026-11-20", launchPriceUsd: null, priceUsd: 0.009 }),
+    ];
+    const out = cohortPercentile(mine, peers);
+    expect(out.n).toBe(3);
+    expect(out.percentile).toBe(100); // retention 2.0 beats both measured peers (1.0, 0.5)
+    expect(out.cohortSurvival30d).toBeNull(); // peers are 19 days old: no day-30 candle
+  });
+
+  it("measures 30-day survival when peers are old enough with full OHLCV", () => {
+    const startTs = Math.floor(Date.UTC(2026, 11, 1) / 1000);
+    const flat = (address: string) =>
+      pool({
+        address,
+        createdAt: "2026-11-01T00:00:00Z",
+        cohortDay: "2026-11-01",
+        launchPriceUsd: 0.001,
+        priceUsd: 0.001,
+        ohlcv: Array.from({ length: 39 }, (_, i) => ({
+          time: startTs + i * 86_400,
+          open: 0.001,
+          high: 0.001,
+          low: 0.001,
+          close: 0.001,
+          volumeUsd: 10_000,
+        })),
+      });
+    const mine = flat("mine");
+    const out = cohortPercentile(mine, [flat("p1"), flat("p2")]);
+    expect(out.n).toBe(2);
+    expect(out.cohortSurvival30d).toBe(1);
   });
 });
 

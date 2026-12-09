@@ -35,6 +35,7 @@ falling back to stored data — there is nothing stored to fall back on.
 | `GET /networks/solana/dexes/{dex}/pools?page=N` | Established sample per DEX — sorted by reserve desc, includes pools days/weeks old. League table + retrospective cohorts. |
 | `GET /networks/solana/pools/{address}` | Single pool: price, FDV, market cap, `reserve_in_usd`, volume windows, `pool_created_at`, dex via `relationships.dex.data.id`. |
 | `GET /networks/solana/pools/{address}/ohlcv/day?aggregate=1&limit=N` | Daily candles `[ts, open, high, low, close, volumeUsd]` — price/volume history back to launch. Basis of retrospective survival. Verified: returns newest-first (we sort ascending), up to ~183 days even with `limit=365`; pools older than the window cannot contribute day-N points. |
+| `GET /onchain/pools/megafilter?networks=solana&pool_created_hour_min=&pool_created_hour_max=&reserve_in_usd_min=&sort=` | **Pro/Analyst only.** Pools in a given AGE window (min/max pool age in hours) with a reserve floor — the only endpoint that fetches pools actually 7/14/30 days old. Verified 2026-12-09: both the all-networks and per-network paths answer 401 "API Key Missing" without a key (paths exist); on lower plans it is plan-restricted (error 10005). Used only when `COINGECKO_API_KEY` is set; without a key the call is never made and the dex-page path is used instead. |
 | `GET /networks/solana/tokens/{address}` | Token identity: name, symbol, decimals, image, price, FDV, `total_reserve_in_usd`, 24h volume, `launchpad_details`. |
 | `GET /networks/solana/tokens/{address}/info` | Websites, Discord/Telegram/Twitter, description. |
 | `GET /networks/solana/tokens/{address}/pools` | All pools for a token (autopsy pool picker). |
@@ -53,6 +54,12 @@ falling back to stored data — there is nothing stored to fall back on.
   identical in-flight calls, and caches per endpoint (new pools 45s,
   trending 60s, OHLCV 5min, token info 1h). The live dataset
   (`src/lib/coingecko/live.ts`) is cached in memory for 3 minutes.
+- **Pro/Analyst tier: 500 requests/minute.** When a key is set the
+  budget opens to 300 requests per rolling 60s with max 8 in flight,
+  which funds the wider enrichment (up to ~70 OHLCV calls per dataset
+  build: top 10 + newest 2 per DEX, plus 4 Megafilter age windows and
+  dex pages 1–2). First-load time stays in the ~10–15s range instead
+  of the ~30–48s the public budget forced.
 - **No top-gainers endpoint (public tier).** `GET /networks/solana/top_pools` → **404**;
   `GET /networks/solana/pools?sort=h24_price_change_percentage` → **400** (allowed sorts:
   `h24_volume_usd_desc`, `h24_tx_count_desc` only). Top gainers are therefore derived live
@@ -73,16 +80,19 @@ live API on the public tier, and this app keeps no history to
 compensate. TOMBSTONE therefore uses one honest mechanism, documented
 on `/methodology`:
 
-**Retrospective OHLCV survival** — for top pools per DEX (the
+**Retrospective OHLCV survival** — for pools per DEX (the
 established sample), day-N status is derived from that day's candle
 (volume + close vs launch close). Historical liquidity is
 unobservable, so the liquidity leg is checked only at the latest
-observation. The enriched subset is small (top 3 pools per DEX, by
-reserve) because the public tier allows ~30 requests/minute, so
-day-14/day-30 figures carry small n and are flagged low-confidence.
-Same-day cohort comparison in the autopsy is unavailable for the same
-reason — the report says so instead of comparing against an
-unrelated sample.
+observation. Enrichment is prime-age ordered (30–180 days first —
+measurable for every survival day inside the 183-day OHLCV window —
+then 7–30, then 180–213 days), because top-by-reserve alone picks
+mostly 200+ day-old pools whose early days fell out of the window
+and contribute zero points; on the Pro tier the Megafilter age
+windows (~1–3, ~6–8, ~13–15, ~29–32 days) fetch pools that are
+actually that old. Same-day cohort comparison in the autopsy reads
+the same live dataset (peers in the current sample), and says so
+when no peer is in the sample.
 
 ## CoinGecko API usage (for the README / judges)
 
@@ -91,10 +101,15 @@ endpoint is called from the browser: all calls go through Next.js
 Route Handlers (`src/app/api/*`), which proxy, validate (zod), cache,
 and rate-limit. The key (when present) never leaves the server.
 
-## What a CoinGecko Analyst key would unlock
+## What a CoinGecko Analyst key unlocks (now used where it matters)
 
 - Unlimited pagination (full new_pools history → true day-30 cohorts
-  without stored history).
+  without stored history). Dex lists now fetch pages 1–2 per DEX.
 - Top holders (holder-concentration section of the autopsy).
-- WebSocket streaming for the live ticker (currently polling).
-- Higher rate limits (larger OHLCV-enriched sample, faster loads).
+- **Pools Megafilter age windows** — now the source of the 7/14/30-day
+  cohorts (see above); without a key the app falls back to the
+  dex-page path and narrower enrichment.
+- Higher rate limits (larger OHLCV-enriched sample — up to ~70 pools
+  per build — and faster loads).
+- WebSocket streaming for the live ticker (currently polling — not
+  yet wired in).

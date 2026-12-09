@@ -9,21 +9,36 @@
  * What is fetched per build (all through the rate-limited client):
  * - new_pools pages 1–2 (fresh sample, ~40 newest pools)
  * - trending pools (current survivors)
- * - top pools per major DEX, page 1 (established sample)
- * - daily OHLCV (31 days) for the top 3 pools per DEX by reserve that
- *   are at least 1 day old — this is what makes day 1/3/7/14/30
- *   survival measurable at all. The enriched subset is small by
- *   necessity (public tier: 30 req/min), so day-14/day-30 figures
- *   carry small n and are flagged low-confidence. Nothing is
- *   extrapolated to hide that.
+ * - top pools per major DEX, page 1 (page 2 too on the Pro tier)
+ * - on the Pro tier only: Megafilter age windows (pools aged ~1–3,
+ *   ~6–8, ~13–15 and ~29–32 days, reserve ≥ $100) — the only way to
+ *   fetch pools that are actually 7/14/30 days old, which is what
+ *   makes day-7/14/30 survival measurable at all
+ * - daily OHLCV (up to ~183 days — the API's hard cap) for the
+ *   enrichment picks below
+ *
+ * Enrichment picks, per DEX, prefer pools in their PRIME measurement
+ * age (30–180 days: old enough for every survival day, young enough
+ * that the day-N candles still fall inside the 183-day OHLCV window),
+ * then 7–30 days, then 180–213 days, then anything else, top by
+ * reserve inside each band — plus the newest eligible pools, so
+ * recent cohorts stay measurable. Top-by-reserve alone is the wrong
+ * order: the highest-reserve pools are often 200+ days old, past the
+ * OHLCV window, and contribute zero measurable day-N points.
+ * On the Pro tier the picks are wider (10 + 2 per DEX, cap 70) because
+ * the 500 RPM budget allows it; on the public tier they stay narrow
+ * (2 + 1 per DEX) to fit the 30 req/min budget.
  */
 import {
   dataSourceLabel,
   getDexPools,
+  getMegafilterPools,
   getNewPools,
   getPoolOhlcv,
   getTrendingPools,
+  isProTier,
 } from "./client";
+import type { PoolApiObject } from "./schemas";
 import {
   poolToRecord,
   type PoolRecord,
@@ -31,7 +46,21 @@ import {
 import { ageDays } from "../survival/definitions";
 
 export const LIVE_DEXES = ["pumpswap", "raydium", "meteora", "orca", "raydium-clmm"];
+/** Extra DEX list on the Pro tier (its page-1 pools are all < 1 day old, so it only helps the fresh/league sample, not survival). */
+const PRO_EXTRA_DEXES = ["pump-fun"];
 const DATASET_TTL_MS = 180_000;
+
+/**
+ * Megafilter age windows (hours) targeting each survival day: pools in
+ * the window are that many days old, so their day-N candle exists.
+ * Reserve floor $100 keeps dust pools out of the established sample.
+ */
+export const AGE_WINDOWS = [
+  { min: 24, max: 72 }, // ~1–3 days: day-1/3
+  { min: 144, max: 192 }, // ~6–8 days: day-7
+  { min: 312, max: 360 }, // ~13–15 days: day-14
+  { min: 696, max: 768 }, // ~29–32 days: day-30
+] as const;
 
 export interface LiveDataset {
   fetchedAt: string;
@@ -65,24 +94,91 @@ export async function getLiveDataset(): Promise<LiveDataset> {
   return building;
 }
 
+/**
+ * OHLCV-measurability band for a pool's age in days. The API returns at
+ * most ~183 days of daily candles, so a pool's day-N candle exists only
+ * when the pool is at least N days old AND the day-N date falls inside
+ * the 183-day window (age <= 183 + N). Band 0 (30–180d) is measurable
+ * for every survival day; band 3 pools (younger than 7d, or older than
+ * ~213d) can contribute few or no day-N points.
+ */
+export function ageBand(age: number): number {
+  if (age >= 30 && age <= 180) return 0;
+  if (age >= 7 && age < 30) return 1;
+  if (age > 180 && age <= 213) return 2;
+  return 3;
+}
+
+export interface EnrichmentPickOptions {
+  /** Top-by-(band, reserve) picks per DEX. */
+  topPerDex: number;
+  /** Newest-eligible picks per DEX (keeps recent cohorts measurable). */
+  newestPerDex: number;
+  /** Hard cap on total picks across DEXes. */
+  cap: number;
+}
+
+/**
+ * Pick which pools get OHLCV enrichment, per DEX group. Pure function
+ * (unit-tested): bands by measurability, then reserve desc inside a
+ * band; newest eligible pools are picked separately so a DEX whose
+ * top-reserve pools are all ancient still contributes recent cohorts.
+ */
+export function pickEnrichmentCandidates(
+  byDex: Map<string, PoolRecord[]>,
+  opts: EnrichmentPickOptions,
+  now = new Date(),
+): PoolRecord[] {
+  const picked: PoolRecord[] = [];
+  for (const list of byDex.values()) {
+    const eligible = list
+      .filter((p) => ageDays(p.createdAt, now) >= 1 && (p.reserveUsd ?? 0) > 0)
+      .sort((a, b) => {
+        const bandA = ageBand(ageDays(a.createdAt, now));
+        const bandB = ageBand(ageDays(b.createdAt, now));
+        if (bandA !== bandB) return bandA - bandB;
+        return (b.reserveUsd ?? 0) - (a.reserveUsd ?? 0);
+      });
+    const top = eligible.slice(0, opts.topPerDex);
+    const newest = [...eligible]
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+      .filter((p) => !top.includes(p))
+      .slice(0, opts.newestPerDex);
+    picked.push(...top, ...newest);
+  }
+  // Cap total by measurability band, then reserve.
+  picked.sort((a, b) => {
+    const bandA = ageBand(ageDays(a.createdAt, now));
+    const bandB = ageBand(ageDays(b.createdAt, now));
+    if (bandA !== bandB) return bandA - bandB;
+    return (b.reserveUsd ?? 0) - (a.reserveUsd ?? 0);
+  });
+  return picked.slice(0, opts.cap);
+}
+
 async function buildDataset(): Promise<LiveDataset> {
   const errors: string[] = [];
   const fresh: PoolRecord[] = [];
   const trending: PoolRecord[] = [];
   const established: PoolRecord[] = [];
+  const pro = isProTier();
 
-  const lists = await Promise.allSettled([
+  const dexes = pro ? [...LIVE_DEXES, ...PRO_EXTRA_DEXES] : LIVE_DEXES;
+  const dexPages = pro ? [1, 2] : [1];
+
+  const listCalls: Array<Promise<PoolApiObject[]>> = [
     getNewPools(1),
     getNewPools(2),
     getTrendingPools(),
-    ...LIVE_DEXES.map((dex) => getDexPools(dex, 1)),
-  ]);
+    ...dexes.flatMap((dex) => dexPages.map((page) => getDexPools(dex, page))),
+  ];
   const labels = [
     "new_pools p1",
     "new_pools p2",
     "trending",
-    ...LIVE_DEXES.map((d) => `dex ${d}`),
+    ...dexes.flatMap((d) => dexPages.map((page) => `dex ${d} p${page}`)),
   ];
+  const lists = await Promise.allSettled(listCalls);
   lists.forEach((r, i) => {
     if (r.status === "fulfilled") {
       const recs = r.value.map((p) => poolToRecord(p));
@@ -94,28 +190,47 @@ async function buildDataset(): Promise<LiveDataset> {
     }
   });
 
-  // Enrich the most-established pools per DEX with OHLCV history.
+  // Pro only: Megafilter age windows. Each window returns pools that
+  // are actually that old (reserve ≥ $100, top by reserve) — the dex
+  // lists cannot target an age, so without this the day-7/14/30
+  // cohorts have almost no measurable pools. Failures fall back to
+  // [] inside getMegafilterPools, so this never fails the build.
+  if (pro) {
+    const windows = await Promise.allSettled(
+      AGE_WINDOWS.map((w) =>
+        getMegafilterPools({
+          poolCreatedHourMin: w.min,
+          poolCreatedHourMax: w.max,
+          reserveUsdMin: 100,
+          sort: "reserve_in_usd_desc",
+          page: 1,
+        }),
+      ),
+    );
+    windows.forEach((r, i) => {
+      if (r.status === "fulfilled") {
+        established.push(...r.value.map((p) => poolToRecord(p)));
+      } else {
+        errors.push(
+          `megafilter ${AGE_WINDOWS[i].min}-${AGE_WINDOWS[i].max}h: ${r.reason instanceof Error ? r.reason.message : "failed"}`,
+        );
+      }
+    });
+  }
+
+  // Enrich pools with OHLCV history, per DEX, prime-age ordered.
   const byDex = new Map<string, PoolRecord[]>();
   for (const p of established) {
     const list = byDex.get(p.dexId) ?? [];
     list.push(p);
     byDex.set(p.dexId, list);
   }
-  const candidates: PoolRecord[] = [];
-  for (const list of byDex.values()) {
-    const eligible = list
-      .filter((p) => ageDays(p.createdAt) >= 1 && (p.reserveUsd ?? 0) > 0)
-      .sort((a, b) => (b.reserveUsd ?? 0) - (a.reserveUsd ?? 0));
-    // Top 2 by reserve (old, established) + the newest eligible pool:
-    // the newest one is what makes recent cohorts (day 1/3/7) measurable
-    // at all — top-by-reserve alone would only ever show ancient pools.
-    const picked = eligible.slice(0, 2);
-    const newest = [...eligible]
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-      .find((p) => !picked.includes(p));
-    if (newest) picked.push(newest);
-    candidates.push(...picked);
-  }
+  const candidates = pickEnrichmentCandidates(
+    byDex,
+    pro
+      ? { topPerDex: 10, newestPerDex: 2, cap: 70 }
+      : { topPerDex: 2, newestPerDex: 1, cap: 15 },
+  );
   let enrichedCount = 0;
   await Promise.allSettled(
     candidates.map(async (p) => {

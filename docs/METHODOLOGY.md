@@ -43,6 +43,27 @@ contribute day-N points; nothing is estimated for them.
 Share of a cohort alive at day 1, 3, 7, 14, 30. A day is measured
 only over pools old enough to have reached it. Every point shows n.
 
+## How survival is measured (enrichment)
+
+Day-N status needs that day's OHLCV candle, and the API returns at
+most ~183 days of candles — so a pool only contributes day-N points
+when it is at least N days old *and* its day-N date falls inside the
+183-day window. Pools are therefore enriched with OHLCV in
+measurability order, per DEX: pools aged 30–180 days first
+(measurable for every survival day), then 7–30 days, then 180–213
+days, then anything else; top by reserve inside each band, plus the
+newest eligible pools so recent cohorts stay measurable. Top by
+reserve alone would pick mostly 200+ day-old pools whose early days
+fell out of the OHLCV window — they would contribute zero points.
+
+On the Pro/Analyst tier the sample is widened with the CoinGecko
+Pools Megafilter (`pool_created_hour_min/max` age windows of ~1–3,
+~6–8, ~13–15 and ~29–32 days, reserve ≥ $100): the only endpoint
+that can fetch pools that are actually 7/14/30 days old. Without a
+key the same enrichment runs narrower (top 2 + newest 1 per DEX) to
+fit the public 30 req/min budget. Cohort rows cover the last 31 days
+(a cohort must be ~30 days old before its day-30 point exists).
+
 ## Verdicts (autopsy, latest observation, Standard thresholds)
 
 - **ALIVE** — passes Standard.
@@ -87,12 +108,16 @@ excluded from "safest/deadliest" rankings. n is always displayed.
 - Fresh pools: live, cached 45s. Trending: live, cached 60s.
 - Cohorts: computed live from the API on each load
   (`src/lib/coingecko/live.ts` — fresh pools + trending + top pools
-  per DEX, with OHLCV enrichment for the most-established pools) and
-  held in an in-memory cache for 3 minutes.
+  per DEX, plus Pro-tier Megafilter age windows, with OHLCV
+  enrichment for prime-age pools — see "How survival is measured"
+  above) and held in an in-memory cache for 3 minutes.
 - **No database.** There are no stored snapshots, no history files,
   no cron jobs. Every number is fetched live; restart the server and
-  everything is re-fetched. Same-day cohort comparison is unavailable
-  for this reason and the autopsy says so.
+  everything is re-fetched. Same-day cohort comparison in the autopsy
+  reads the same live dataset (peers launched the same day on the
+  same DEX that happen to be in the current sample); when no peers
+  are in the sample, or no peer has enough price history yet, the
+  autopsy says so instead of comparing against an unrelated sample.
 - Public-tier limits that affect the numbers: list pagination stops
   at page 10 (~200 newest pools); top holders and security flags
   require an API key and are shown as unavailable, not estimated.

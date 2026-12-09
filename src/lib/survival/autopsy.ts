@@ -11,6 +11,7 @@ import {
   getTokenPools,
   getTopHolders,
 } from "../coingecko/client";
+import { allPools, getLiveDataset } from "../coingecko/live";
 import {
   ageDays,
   type SurvivalDay,
@@ -18,6 +19,7 @@ import {
 } from "./definitions";
 import {
   aliveAtDays,
+  cohortPercentile,
   deathDay,
   lifespanDays,
   poolToRecord,
@@ -83,7 +85,11 @@ export interface AutopsyReport {
     survival30d: number | null;
     percentile: number | null;
   } | null;
-  /** Why cohort is null in live-only mode (no stored launch history). */
+  /** Why cohort is null / why 30-day survival is unmeasured. The
+   * comparison reads the live dataset (same-day, same-DEX peers in the
+   * current sample) — when no peers are in the sample, or no peer has
+   * enough price history yet, the field stays null and this explains
+   * why instead of comparing against an unrelated sample. */
   cohortNote: string | null;
   /** Public tier cannot provide these — always false/empty without a key. */
   holdersAvailable: boolean;
@@ -156,12 +162,42 @@ export async function buildAutopsy(
   const priceRetention =
     launchPriceUsd && main?.priceUsd ? main.priceUsd / launchPriceUsd : null;
 
-  // Cohort comparison: NOT available in live-only mode. Comparing this
-  // token with "tokens launched on the same launchpad on the same day"
-  // requires a stored history of past launches, and this app keeps no
-  // database and no snapshots. The field stays null with an honest
-  // note instead of comparing against an unrelated sample.
-  const cohort: AutopsyReport["cohort"] = null;
+  // Cohort comparison, from the LIVE dataset (same source the
+  // Graveyard reads): other pools launched on the same day on the same
+  // DEX that happen to be in the current live sample. The dataset is
+  // cached + coalesced, so this costs no extra upstream calls when the
+  // Graveyard was already loaded. Percentile / survival are computed
+  // only over peers that actually have price history — peers without
+  // it count toward n but contribute no retention or day-N point, and
+  // the note says so when 30-day survival is still unmeasurable.
+  // Nothing is stored, and a missing cohort stays null + explained.
+  let cohort: AutopsyReport["cohort"] = null;
+  let cohortNote: string | null =
+    "Cohort comparison needs other pools launched on the same day on the same launchpad. No such peers were in the live sample just now — TOMBSTONE keeps no database, so there is no stored history to fall back on. The verdict and timeline above are still computed live from this token's own pool and price history.";
+  if (main) {
+    try {
+      const ds = await getLiveDataset();
+      const peers = allPools(ds).filter(
+        (p) => p.cohortDay === main.cohortDay && p.dexId === main.dexId,
+      );
+      if (peers.length > 0) {
+        const comp = cohortPercentile(main, peers);
+        cohort = {
+          day: main.cohortDay,
+          dexId: main.dexId,
+          n: comp.n,
+          survival30d: comp.cohortSurvival30d,
+          percentile: comp.percentile,
+        };
+        cohortNote =
+          comp.cohortSurvival30d === null
+            ? `Found ${comp.n} other pool${comp.n === 1 ? "" : "s"} launched on ${main.dexId} on ${main.cohortDay}, but none has enough price history yet to measure 30-day survival — the verdict and timeline above are still computed live from this token's own pool.`
+            : null;
+      }
+    } catch {
+      // Live dataset unavailable: cohort stays null with the note above.
+    }
+  }
 
   // Top holders: attempted only with a Pro key; null on public tier.
   const holders = await getTopHolders(address);
@@ -223,8 +259,7 @@ export async function buildAutopsy(
     timeline,
     aliveAt,
     cohort,
-    cohortNote:
-      "Cohort comparison needs a stored history of past launches. TOMBSTONE keeps no database, so same-day cohort peers cannot be listed — the verdict and timeline above are still computed live from this token's own pool and price history.",
+    cohortNote,
     holdersAvailable: holders !== null,
     securityFlags: [],
     source,

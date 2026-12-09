@@ -63,14 +63,29 @@ export function dataSourceLabel(): string {
   return hasProKey() ? "CoinGecko Pro onchain API" : "GeckoTerminal public API";
 }
 
+/** True when a CoinGecko Pro/Analyst key is configured. Pro-only paths
+ * (Megafilter, top holders) activate on this and fall back silently
+ * without it — never probe a gated endpoint keyless. */
+export function isProTier(): boolean {
+  return hasProKey();
+}
+
 // --- rate budget: sliding window + concurrency cap ----------------------
 // Public tier: 30 req/min per IP. We stay under it with max 24 requests
 // per rolling 60s and max 4 in flight, so live pages load in seconds
 // instead of queueing one request every few seconds. 429s still back
 // off hard (see fetchJson).
+// Pro/Analyst tier (hackathon form: 500 RPM): the public budget is no
+// longer binding, so the window opens to 300 requests per rolling 60s
+// with max 8 in flight — enough to enrich ~70 pools with OHLCV per
+// dataset build while staying well under the plan limit.
 const WINDOW_MS = 60_000;
-const MAX_PER_WINDOW = 24;
-const MAX_CONCURRENT = 4;
+function maxPerWindow(): number {
+  return hasProKey() ? 300 : 24;
+}
+function maxConcurrent(): number {
+  return hasProKey() ? 8 : 4;
+}
 const requestTimes: number[] = [];
 let inFlight = 0;
 const waiters: Array<() => void> = [];
@@ -81,14 +96,14 @@ async function acquireSlot(): Promise<void> {
     while (requestTimes.length > 0 && requestTimes[0] <= now - WINDOW_MS) {
       requestTimes.shift();
     }
-    if (requestTimes.length < MAX_PER_WINDOW && inFlight < MAX_CONCURRENT) {
+    if (requestTimes.length < maxPerWindow() && inFlight < maxConcurrent()) {
       requestTimes.push(now);
       inFlight += 1;
       return;
     }
     const oldest = requestTimes[0] ?? now;
     const waitMs =
-      inFlight >= MAX_CONCURRENT
+      inFlight >= maxConcurrent()
         ? 250
         : Math.max(0, oldest + WINDOW_MS - now);
     await new Promise<void>((resolve) => {
@@ -237,6 +252,67 @@ export async function getDexPools(dexId: string, page = 1): Promise<PoolApiObjec
     const raw = await fetchJson(url);
     return poolListResponseSchema.parse(raw).data;
   });
+}
+
+export interface MegafilterOptions {
+  /** Minimum pool age in hours. */
+  poolCreatedHourMin: number;
+  /** Maximum pool age in hours. */
+  poolCreatedHourMax: number;
+  /** Minimum reserve (liquidity) in USD. */
+  reserveUsdMin?: number;
+  /** Restrict to these DEX ids (single network only). */
+  dexes?: string;
+  sort?: string;
+  page?: number;
+}
+
+/**
+ * Pools Megafilter — Pro/Analyst only (verified: the endpoint exists,
+ * but without a key it answers 401 "API Key Missing"; on lower plans
+ * it is plan-restricted, error 10005). The key feature for TOMBSTONE
+ * is the AGE WINDOW: pool_created_hour_min/max returns pools created
+ * in a given age band, so day-7/14/30 survival can be measured from
+ * pools that are actually that old — the dex top-pools lists cannot
+ * target an age at all. Params verified against the official
+ * @coingecko/coingecko-typescript MegafilterGetParams (2026-12-09).
+ *
+ * Returns [] when no key is set (no network call is made) and [] on
+ * any upstream failure, so callers always fall back to the dex-page
+ * path instead of failing the dataset build.
+ */
+export async function getMegafilterPools(
+  opts: MegafilterOptions,
+): Promise<PoolApiObject[]> {
+  if (!hasProKey()) return [];
+  const {
+    poolCreatedHourMin,
+    poolCreatedHourMax,
+    reserveUsdMin = 100,
+    dexes,
+    sort = "reserve_in_usd_desc",
+    page = 1,
+  } = opts;
+  const key = `megafilter:${poolCreatedHourMin}:${poolCreatedHourMax}:${reserveUsdMin}:${dexes ?? ""}:${sort}:${page}`;
+  const url =
+    `${baseUrl()}/pools/megafilter` +
+    qs({
+      networks: NETWORK,
+      dexes,
+      pool_created_hour_min: poolCreatedHourMin,
+      pool_created_hour_max: poolCreatedHourMax,
+      reserve_in_usd_min: reserveUsdMin,
+      sort,
+      page,
+    });
+  try {
+    return await cached(key, "dex_pools", async () => {
+      const raw = await fetchJson(url);
+      return poolListResponseSchema.parse(raw).data;
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function getPool(poolAddress: string): Promise<PoolApiObject> {
