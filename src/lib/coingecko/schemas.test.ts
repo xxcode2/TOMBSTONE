@@ -101,6 +101,12 @@ describe("tokenInfoResponseSchema holders", () => {
         image_url: "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png",
         websites: ["https://www.circle.com/en/usdc"],
         description: "USDC is a fully collateralized US dollar stablecoin.",
+        gt_score: 79.22077922077922,
+        gt_score_details: { pool: 57.143, transaction: 100.0, creation: 0.0, info: 100.0, holders: 87.5 },
+        gt_verified: true,
+        mint_authority: "yes",
+        freeze_authority: "yes",
+        is_honeypot: "unknown",
         holders: {
           count: 9686083,
           distribution_percentage: {
@@ -121,6 +127,17 @@ describe("tokenInfoResponseSchema holders", () => {
     expect(parsed.data.attributes.holders?.distribution_percentage?.top_10).toBeCloseTo(41.5855, 4);
     expect(parsed.data.attributes.holders?.distribution_percentage?.rest).toBeCloseTo(48.2643, 4);
     expect(parsed.data.attributes.holders?.last_updated).toBe("2026-12-09T14:07:22Z");
+  });
+
+  it("parses trust + authority fields from the info endpoint", () => {
+    const parsed = tokenInfoResponseSchema.parse(raw);
+    const a = parsed.data.attributes;
+    expect(a.gt_score).toBeCloseTo(79.22, 2);
+    expect(a.gt_score_details?.holders).toBe(87.5);
+    expect(a.gt_verified).toBe(true);
+    expect(a.mint_authority).toBe("yes");
+    expect(a.freeze_authority).toBe("yes");
+    expect(a.is_honeypot).toBe("unknown");
   });
 
   it("tolerates a missing holders block (tokens with no info record)", () => {

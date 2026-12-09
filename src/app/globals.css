@@ -170,6 +170,22 @@ body {
     animation: fade-rise 0.3s ease both;
   }
 
+  /* Scroll-reveal (methodology page): sections fade + rise when they
+     enter the viewport. IntersectionObserver adds .is-visible; without
+     JS/IO the component sets it immediately. Reduced-motion users get
+     the end state at once via the global media query below. */
+  .reveal {
+    opacity: 0;
+    transform: translateY(16px);
+    transition:
+      opacity 0.5s ease,
+      transform 0.5s ease;
+  }
+  .reveal.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
   .marquee-track {
     display: flex;
     width: max-content;

@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useEffect, useMemo, useState } from "react";
-import { CAUSE_LABELS, SURVIVAL_DAYS, fmtPct, fmtUsd } from "@/lib/survival/definitions";
+import { CAUSE_LABELS, SURVIVAL_DAYS, THRESHOLDS, fmtChangePct, fmtPct, fmtPriceUsd, fmtUsd } from "@/lib/survival/definitions";
 import { useApi, type AutopsyReport, shortAddr } from "@/components/api";
 import AttributionBadge from "@/components/AttributionBadge";
 import EmptyState from "@/components/EmptyState";
@@ -43,6 +43,65 @@ function LoadingState() {
         <div className="shimmer h-96 rounded-t-[10rem]" />
       </div>
     </div>
+  );
+}
+
+function StatCard({ label, value, sub, explainer }: { label: string; value: string; sub?: React.ReactNode; explainer: string }) {
+  return (
+    <div className="rounded-lg border border-white/8 bg-white/[0.02] p-3">
+      <dt className="text-xs font-medium text-muted">{label}</dt>
+      <dd className="mt-1 text-base font-bold tnum">{value}</dd>
+      {sub ? <div className="mt-0.5 text-xs tnum">{sub}</div> : null}
+      <p className="mt-1.5 text-[11px] leading-snug text-muted">{explainer}</p>
+    </div>
+  );
+}
+
+function SecurityCheck({ label, status, value }: { label: string; status: "pass" | "flag" | "unknown"; value: string }) {
+  return (
+    <li className="flex items-center gap-3">
+      <span className="w-32 shrink-0 text-xs font-medium text-muted">{label}</span>
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+          status === "pass" ? "bg-alive/15 text-alive" : status === "flag" ? "bg-dead/15 text-dead" : "bg-white/8 text-muted"
+        }`}
+      >
+        {status === "pass" ? "✓" : status === "flag" ? "!" : "?"}
+      </span>
+      <span className={`text-sm ${status === "flag" ? "font-semibold text-dead" : ""}`}>{value}</span>
+    </li>
+  );
+}
+
+function VerdictLeg({ label, value, threshold, format, thresholdLabel }: {
+  label: string;
+  value: number | null;
+  threshold: number;
+  format: (v: number) => string;
+  thresholdLabel: string;
+}) {
+  const state = value === null ? "unknown" : value >= threshold ? "pass" : "fail";
+  return (
+    <li className="flex items-center gap-3">
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+          state === "pass" ? "bg-alive/15 text-alive" : state === "fail" ? "bg-dead/15 text-dead" : "bg-white/8 text-muted"
+        }`}
+      >
+        {state === "pass" ? "✓" : state === "fail" ? "✗" : "?"}
+      </span>
+      <span className="w-24 shrink-0 text-xs font-medium text-muted">{label}</span>
+      <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
+        <span
+          className={`block h-full rounded-full ${state === "pass" ? "bg-alive" : state === "fail" ? "bg-dead" : "bg-white/20"}`}
+          style={{ width: `${value === null ? 0 : Math.min((value / threshold) * 100, 100)}%` }}
+        />
+      </span>
+      <span className="w-32 shrink-0 text-right text-sm tnum">
+        {value === null ? <span className="text-muted">unknown</span> : <span className={state === "pass" ? "text-alive" : "text-dead"}>{format(value)}</span>}
+        <span className="text-muted"> {thresholdLabel}</span>
+      </span>
+    </li>
   );
 }
 
@@ -185,11 +244,44 @@ export default function AutopsyPage({ params }: { params: Promise<{ address: str
                 ) : (
                   <EmptyState title="No price history yet" body="GeckoTerminal has no daily candles for this pool yet — it may have launched very recently." />
                 )}
-                <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                  <div className="rounded-lg border border-white/8 p-3"><dt className="text-xs text-muted">Price now</dt><dd className="mt-1 font-bold tnum">{report.token?.priceUsd != null ? `$${report.token.priceUsd.toFixed(6)}` : "—"}</dd></div>
-                  <div className="rounded-lg border border-white/8 p-3"><dt className="text-xs text-muted">Launch price</dt><dd className="mt-1 font-bold tnum">{report.launchPriceUsd != null ? `$${report.launchPriceUsd.toFixed(6)}` : "—"}</dd></div>
-                  <div className="rounded-lg border border-white/8 p-3"><dt className="text-xs text-muted">Liquidity</dt><dd className="mt-1 font-bold tnum">{fmtUsd(report.pool?.reserveUsd ?? report.token?.totalReserveUsd ?? null)}</dd></div>
-                  <div className="rounded-lg border border-white/8 p-3"><dt className="text-xs text-muted">24h volume</dt><dd className="mt-1 font-bold tnum">{fmtUsd(report.token?.volume24hUsd ?? report.pool?.volume24hUsd ?? null)}</dd></div>
+                <dl className="mt-4 grid grid-cols-2 gap-3 text-sm lg:grid-cols-3">
+                  <StatCard
+                    label="Price now"
+                    value={report.token?.priceUsd != null ? fmtPriceUsd(report.token.priceUsd) : "—"}
+                    sub={
+                      report.pool?.priceChange24hPct != null ? (
+                        <span className={report.pool.priceChange24hPct >= 0 ? "font-semibold text-alive" : "font-semibold text-dead"}>
+                          {report.pool.priceChange24hPct >= 0 ? "▲" : "▼"} {fmtChangePct(report.pool.priceChange24hPct)} in 24h
+                        </span>
+                      ) : null
+                    }
+                    explainer="What one token costs right now. Compare it with the launch price — the gap is how much value survived."
+                  />
+                  <StatCard
+                    label="Launch price"
+                    value={report.launchPriceUsd != null ? fmtPriceUsd(report.launchPriceUsd) : "—"}
+                    explainer="First daily close after launch. The baseline every survival check is measured against."
+                  />
+                  <StatCard
+                    label="Market cap"
+                    value={fmtUsd(report.token?.marketCapUsd ?? null)}
+                    explainer="Price × circulating supply — what the market thinks all holders' tokens are worth today."
+                  />
+                  <StatCard
+                    label="FDV (fully diluted valuation)"
+                    value={fmtUsd(report.token?.fdvUsd ?? null)}
+                    explainer="Price × total supply — the value if every token that will ever exist were circulating today."
+                  />
+                  <StatCard
+                    label="Liquidity"
+                    value={fmtUsd(report.pool?.reserveUsd ?? report.token?.totalReserveUsd ?? null)}
+                    explainer="Money actually sitting in the pool. If this is thin, holders may not be able to sell at all."
+                  />
+                  <StatCard
+                    label="24h volume"
+                    value={fmtUsd(report.token?.volume24hUsd ?? report.pool?.volume24hUsd ?? null)}
+                    explainer="How much changed hands in the last day. No volume means no buyers — whatever the price says."
+                  />
                 </dl>
               </GlassCard>
 
@@ -229,40 +321,74 @@ export default function AutopsyPage({ params }: { params: Promise<{ address: str
               </GlassCard>
 
               <GlassCard label="Holder concentration">
-                <h2 className="mb-2 font-display text-xl font-bold">Holder concentration</h2>
+                <h2 className="mb-1 font-display text-xl font-bold">Holder concentration</h2>
+                <p className="mb-4 text-xs text-muted">Who holds the supply — the fewer wallets at the top, the harder a few sells can hit the price.</p>
                 {report.info?.holders ? (
                   <>
-                    <p className="text-sm">
-                      <span className="font-bold tnum">
+                    <p className="text-sm text-muted">
+                      <span className="font-display text-2xl font-bold text-ink tnum">
                         {report.info.holders.count !== null
                           ? report.info.holders.count.toLocaleString("en-US")
                           : "—"}
                       </span>{" "}
                       holders
                     </p>
-                    <ul className="mt-3 space-y-2 text-sm">
+                    {/* Stacked distribution bar */}
+                    <div
+                      className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-white/8"
+                      role="img"
+                      aria-label={`Supply split: top 10 ${report.info.holders.top10Pct ?? "—"}%, holders 11–20 ${report.info.holders.p11_20Pct ?? "—"}%, holders 21–40 ${report.info.holders.p21_40Pct ?? "—"}%, rest ${report.info.holders.restPct ?? "—"}%`}
+                    >
                       {(
                         [
-                          ["Top 10 holders", report.info.holders.top10Pct],
-                          ["Holders 11–20", report.info.holders.p11_20Pct],
-                          ["Holders 21–40", report.info.holders.p21_40Pct],
-                          ["Rest", report.info.holders.restPct],
-                        ] as Array<[string, number | null]>
-                      ).map(([label, pct]) => (
+                          [report.info.holders.top10Pct, "#7C5CFF"],
+                          [report.info.holders.p11_20Pct, "#A78BFA"],
+                          [report.info.holders.p21_40Pct, "#FFB020"],
+                          [report.info.holders.restPct, "#B6FF3C"],
+                        ] as Array<[number | null, string]>
+                      ).map(([pct, color], i) => (
+                        <span
+                          key={i}
+                          className="h-full"
+                          style={{ width: `${Math.min(Math.max(pct ?? 0, 0), 100)}%`, background: color }}
+                        />
+                      ))}
+                    </div>
+                    <ul className="mt-4 space-y-3">
+                      {(
+                        [
+                          ["Top 10 holders", report.info.holders.top10Pct, "#7C5CFF"],
+                          ["Holders 11–20", report.info.holders.p11_20Pct, "#A78BFA"],
+                          ["Holders 21–40", report.info.holders.p21_40Pct, "#FFB020"],
+                          ["Rest", report.info.holders.restPct, "#B6FF3C"],
+                        ] as Array<[string, number | null, string]>
+                      ).map(([label, pct, color]) => (
                         <li key={label} className="flex items-center gap-3">
-                          <span className="w-28 shrink-0 text-xs text-muted">{label}</span>
-                          <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
+                          <span className="w-28 shrink-0 text-xs font-medium text-muted">{label}</span>
+                          <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/8">
                             <span
-                              className="block h-full rounded-full bg-spectral"
-                              style={{ width: `${Math.min(Math.max(pct ?? 0, 0), 100)}%` }}
+                              className="block h-full rounded-full"
+                              style={{
+                                width: `${Math.min(Math.max(pct ?? 0, 0), 100)}%`,
+                                background: `linear-gradient(90deg, ${color}cc, ${color})`,
+                              }}
                             />
                           </span>
-                          <span className="w-14 shrink-0 text-right tnum">
+                          <span className="w-16 shrink-0 text-right font-display text-base font-bold tnum">
                             {pct !== null ? `${pct.toFixed(1)}%` : "—"}
                           </span>
                         </li>
                       ))}
                     </ul>
+                    {report.info.holders.top10Pct !== null ? (
+                      <p className="mt-4 rounded-lg border border-white/8 bg-white/[0.02] p-3 text-sm text-muted">
+                        {report.info.holders.top10Pct >= 50
+                          ? "Concentrated: more than half the supply sits with the top 10 wallets — a few sells can move the price hard."
+                          : report.info.holders.top10Pct >= 25
+                            ? "Concentrated: the top 10 hold over a quarter of the supply — worth watching before buying in."
+                            : "Spread out: the top 10 hold under a quarter of the supply — no single wallet dominates."}
+                      </p>
+                    ) : null}
                     <p className="mt-3 text-xs text-muted">
                       Source: GET /onchain/networks/solana/tokens/{report.address}/info · Data by CoinGecko
                       {report.info.holders.lastUpdated
@@ -279,32 +405,160 @@ export default function AutopsyPage({ params }: { params: Promise<{ address: str
               </GlassCard>
 
               <GlassCard label="Security flags">
-                <h2 className="mb-2 font-display text-xl font-bold">Security flags</h2>
-                {report.securityFlags.length > 0 ? (
-                  <ul className="list-disc space-y-1 pl-5 text-sm">
-                    {report.securityFlags.map((f) => (
-                      <li key={f}>{f}</li>
-                    ))}
-                  </ul>
+                <h2 className="mb-1 font-display text-xl font-bold">Security flags</h2>
+                <p className="mb-4 text-xs text-muted">Mint/freeze authority, honeypot status and trust score, straight from CoinGecko&apos;s token record.</p>
+                {report.info?.security?.checked ? (
+                  <>
+                    {report.securityFlags.length > 0 ? (
+                      <ul className="space-y-2">
+                        {report.securityFlags.map((f) => (
+                          <li
+                            key={f.id}
+                            className={`rounded-lg border p-3 ${f.severity === "high" ? "border-dead/50 bg-dead/10" : "border-support/50 bg-support/10"}`}
+                          >
+                            <p className={`text-sm font-bold ${f.severity === "high" ? "text-dead" : "text-support"}`}>
+                              ⚠ {f.label}
+                            </p>
+                            <p className="mt-0.5 text-xs leading-snug text-muted">{f.detail}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="rounded-lg border border-alive/40 bg-alive/10 p-3 text-sm text-alive">
+                        ✓ No flags found among the checks we could run — honeypot, mint/freeze authority and trust score all came back clean.
+                      </p>
+                    )}
+                    <ul className="mt-4 space-y-2.5 text-sm">
+                      <SecurityCheck
+                        label="Honeypot"
+                        status={
+                          report.info.security.isHoneypot === "yes" ? "flag"
+                            : report.info.security.isHoneypot === "no" ? "pass"
+                            : "unknown"
+                        }
+                        value={
+                          report.info.security.isHoneypot === "yes" ? "Flagged as honeypot"
+                            : report.info.security.isHoneypot === "no" ? "Not a honeypot"
+                            : "Status unknown"
+                        }
+                      />
+                      <SecurityCheck
+                        label="Mint authority"
+                        status={
+                          report.info.security.mintAuthority === "yes" ? "flag"
+                            : report.info.security.mintAuthority === "no" ? "pass"
+                            : "unknown"
+                        }
+                        value={
+                          report.info.security.mintAuthority === "yes" ? "Still active — supply can grow"
+                            : report.info.security.mintAuthority === "no" ? "Revoked"
+                            : "Unknown"
+                        }
+                      />
+                      <SecurityCheck
+                        label="Freeze authority"
+                        status={
+                          report.info.security.freezeAuthority === "yes" ? "flag"
+                            : report.info.security.freezeAuthority === "no" ? "pass"
+                            : "unknown"
+                        }
+                        value={
+                          report.info.security.freezeAuthority === "yes" ? "Still active — accounts can be frozen"
+                            : report.info.security.freezeAuthority === "no" ? "Revoked"
+                            : "Unknown"
+                        }
+                      />
+                      <li className="flex items-center gap-3">
+                        <span className="w-32 shrink-0 text-xs font-medium text-muted">Trust score (GT)</span>
+                        <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/8">
+                          <span
+                            className="block h-full rounded-full"
+                            style={{
+                              width: `${Math.min(Math.max(report.info.security.gtScore ?? 0, 0), 100)}%`,
+                              background:
+                                (report.info.security.gtScore ?? 0) < 25
+                                  ? "linear-gradient(90deg, #FF4D5Ecc, #FF4D5E)"
+                                  : "linear-gradient(90deg, #7C5CFFcc, #7C5CFF)",
+                            }}
+                          />
+                        </span>
+                        <span className="w-16 shrink-0 text-right font-display text-base font-bold tnum">
+                          {report.info.security.gtScore !== null ? `${report.info.security.gtScore.toFixed(0)}/100` : "—"}
+                        </span>
+                      </li>
+                    </ul>
+                    <p className="mt-3 text-xs text-muted">
+                      {report.securityFlags.length} flag{report.securityFlags.length === 1 ? "" : "s"} found · 4 checks run ·
+                      Source: GET /onchain/networks/solana/tokens/{report.address}/info · Data by CoinGecko
+                      {report.info.security.gtVerified ? " · GT verified" : ""}
+                    </p>
+                  </>
                 ) : (
                   <EmptyState
-                    title="No security flags on the public tier"
-                    body="Mint/freeze authority and honeypot checks require a CoinGecko Analyst key. Nothing here means “checked and clean” — it means “not checked”."
+                    title="Security checks could not be run"
+                    body={
+                      report.info === null
+                        ? "CoinGecko has no info record for this token, so mint/freeze authority and honeypot checks could not be run. Nothing here means “checked and clean” — it means “not checked”."
+                        : "The token's info record returned no mint/freeze authority, honeypot or trust-score fields, so those checks could not be run. Nothing here means “checked and clean” — it means “not checked”."
+                    }
                   />
                 )}
               </GlassCard>
 
               <GlassCard label="Verdict and causes">
                 <h2 className="mb-3 font-display text-xl font-bold">Verdict</h2>
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-start gap-4">
                   <VerdictStamp verdict={report.verdict} />
-                  <p className="text-sm text-muted">
-                    Lifespan: <span className="font-semibold text-ink tnum">{report.lifespan.days}d{report.lifespan.censored ? " and counting" : ""}</span>
-                    {report.deathDay !== null ? <> · died on day <span className="tnum">{report.deathDay}</span></> : null}
+                  <div>
+                    <p className="font-display text-2xl font-bold leading-none tnum">
+                      {report.lifespan.days}d
+                      <span className="ml-2 text-base font-semibold text-muted">
+                        {report.lifespan.censored ? "and counting" : "total lifespan"}
+                      </span>
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      {report.deathDay !== null
+                        ? `Died on day ${report.deathDay} after launch.`
+                        : "Still alive — the clock is still running."}
+                    </p>
+                  </div>
+                </div>
+
+                {/* How it passes the Standard thresholds */}
+                <div className="mt-5">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted">
+                    How it holds up — Standard thresholds
+                  </p>
+                  <ul className="space-y-2.5">
+                    <VerdictLeg
+                      label="Liquidity"
+                      value={report.pool?.reserveUsd ?? report.token?.totalReserveUsd ?? null}
+                      threshold={THRESHOLDS.standard.minLiquidityUsd}
+                      format={(v) => fmtUsd(v)}
+                      thresholdLabel={`≥ ${fmtUsd(THRESHOLDS.standard.minLiquidityUsd)}`}
+                    />
+                    <VerdictLeg
+                      label="24h volume"
+                      value={report.token?.volume24hUsd ?? report.pool?.volume24hUsd ?? null}
+                      threshold={THRESHOLDS.standard.minVolumeUsd}
+                      format={(v) => fmtUsd(v)}
+                      thresholdLabel={`≥ ${fmtUsd(THRESHOLDS.standard.minVolumeUsd)}`}
+                    />
+                    <VerdictLeg
+                      label="Price retained"
+                      value={report.priceRetention !== null ? report.priceRetention * 100 : null}
+                      threshold={THRESHOLDS.standard.minPriceRetention * 100}
+                      format={(v) => `${v.toFixed(0)}%`}
+                      thresholdLabel={`≥ ${(THRESHOLDS.standard.minPriceRetention * 100).toFixed(0)}%`}
+                    />
+                  </ul>
+                  <p className="mt-2 text-[11px] leading-snug text-muted">
+                    A leg that cannot be observed is shown as unknown — never counted as a pass or a fail.
                   </p>
                 </div>
+
                 {report.causes.length > 0 ? (
-                  <ul className="mt-3 flex flex-wrap gap-2">
+                  <ul className="mt-4 flex flex-wrap gap-2">
                     {report.causes.map((c) => (
                       <li key={c} className="chip border-dead/40 text-dead">
                         {CAUSE_LABELS[c as keyof typeof CAUSE_LABELS] ?? c}
@@ -312,19 +566,33 @@ export default function AutopsyPage({ params }: { params: Promise<{ address: str
                     ))}
                   </ul>
                 ) : (
-                  <p className="mt-3 text-sm text-muted">No cause tags — the token is passing the Standard thresholds.</p>
+                  <p className="mt-4 text-sm text-muted">No cause tags — the token is passing the Standard thresholds.</p>
                 )}
                 {report.pools.length > 1 ? (
-                  <div className="mt-4">
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted">Other pools ({report.pools.length})</p>
-                    <ul className="space-y-1 text-sm">
-                      {report.pools.slice(1, 6).map((p) => (
-                        <li key={p.address} className="flex justify-between gap-2 text-muted">
-                          <span>{p.name} · {p.dexId}</span>
-                          <span className="tnum">liq {fmtUsd(p.reserveUsd)}</span>
-                        </li>
-                      ))}
+                  <div className="mt-5">
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted">
+                      Other pools ({new Set(report.pools.map((p) => p.address)).size - 1})
+                    </p>
+                    <ul className="space-y-2.5">
+                      {(() => {
+                        const seen = new Set<string>();
+                        const others = report.pools.filter((p) => p.address !== report.pool?.address && !seen.has(p.address) && seen.add(p.address)).slice(0, 5);
+                        const maxLiq = Math.max(...others.map((p) => p.reserveUsd ?? 0), 1);
+                        return others.map((p) => (
+                          <li key={p.address} className="flex items-center gap-3 text-sm">
+                            <span className="w-44 shrink-0 truncate text-muted">{p.name} · {p.dexId}</span>
+                            <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
+                              <span
+                                className="block h-full rounded-full bg-spectral"
+                                style={{ width: `${Math.min(((p.reserveUsd ?? 0) / maxLiq) * 100, 100)}%` }}
+                              />
+                            </span>
+                            <span className="w-20 shrink-0 text-right tnum">liq {fmtUsd(p.reserveUsd)}</span>
+                          </li>
+                        ));
+                      })()}
                     </ul>
+                    <p className="mt-2 text-[11px] text-muted">Same token, different pools — showing the 5 deepest; the main pool above is the deepest of all.</p>
                   </div>
                 ) : null}
                 {report.info?.description ? <p className="mt-4 text-sm text-muted">{report.info.description}</p> : null}

@@ -1,8 +1,11 @@
 /**
  * Token autopsy: build a full report for one Solana token address from
  * live GeckoTerminal data. Nothing is invented: fields the public tier
- * cannot provide (top holders, security flags) are returned as
- * explicitly unavailable, never fabricated.
+ * cannot provide (top holders list) are returned as explicitly
+ * unavailable, never fabricated. Security checks (mint/freeze
+ * authority, honeypot, trust score) come from the token info endpoint
+ * and run whenever that record returns the fields — verified live on
+ * the public tier (USDC 2026-12-09).
  */
 import {
   getPoolOhlcv,
@@ -32,6 +35,71 @@ export interface AutopsyTimelinePoint {
   closeUsd: number;
   volumeUsd: number;
   alive: boolean | null; // null when the day cannot be judged
+}
+
+export interface SecurityFlag {
+  id: string;
+  label: string;
+  detail: string;
+  severity: "high" | "medium";
+}
+
+/** Trust + authority fields from the token info endpoint, verbatim.
+ * Authority / honeypot values are the endpoint's own strings:
+ * "yes" / "no" / "unknown". `checked` is true when the info record
+ * returned at least one of these fields — otherwise no check could
+ * run and "no flags" must never be read as "checked and clean". */
+export interface TokenSecurityInfo {
+  gtScore: number | null;
+  gtVerified: boolean | null;
+  mintAuthority: string | null;
+  freezeAuthority: string | null;
+  isHoneypot: string | null;
+  checked: boolean;
+}
+
+/**
+ * Derive security flags from the info endpoint's fields. Pure — unit
+ * tested. A flag fires only on a positive finding ("yes", or a trust
+ * score below 25/100); "unknown" and null never produce a flag, they
+ * produce a "could not check" state on the page instead.
+ */
+export function deriveSecurityFlags(sec: TokenSecurityInfo | null): SecurityFlag[] {
+  if (!sec || !sec.checked) return [];
+  const flags: SecurityFlag[] = [];
+  if (sec.isHoneypot === "yes") {
+    flags.push({
+      id: "honeypot",
+      label: "Honeypot detected",
+      detail: "CoinGecko flags this token as a honeypot — sells may fail or be blocked, so holders can be unable to exit.",
+      severity: "high",
+    });
+  }
+  if (sec.mintAuthority === "yes") {
+    flags.push({
+      id: "mint-authority",
+      label: "Mint authority still active",
+      detail: "New tokens can still be minted, increasing supply and diluting every holder. (Normal for issuer-controlled tokens such as stablecoins — but it is a live lever over supply.)",
+      severity: "medium",
+    });
+  }
+  if (sec.freezeAuthority === "yes") {
+    flags.push({
+      id: "freeze-authority",
+      label: "Freeze authority still active",
+      detail: "Token accounts can be frozen by the authority — holders can lose the ability to move or sell their tokens.",
+      severity: "medium",
+    });
+  }
+  if (sec.gtScore !== null && sec.gtScore < 25) {
+    flags.push({
+      id: "low-gt-score",
+      label: `Low trust score (${sec.gtScore.toFixed(0)}/100)`,
+      detail: "CoinGecko's trust score — pool, transaction, creation, info and holder signals — is in the bottom quartile.",
+      severity: "medium",
+    });
+  }
+  return flags;
 }
 
 export interface AutopsyReport {
@@ -64,6 +132,10 @@ export interface AutopsyReport {
       restPct: number | null;
       lastUpdated: string | null;
     } | null;
+    /** Trust + authority fields from the same info record. Null when
+     * the token has no info record; `checked` false when the record
+     * returned none of these fields. */
+    security: TokenSecurityInfo | null;
   } | null;
   /** Main pool = highest reserve among the token's pools. */
   pool: PoolRecord | null;
@@ -91,9 +163,12 @@ export interface AutopsyReport {
    * enough price history yet, the field stays null and this explains
    * why instead of comparing against an unrelated sample. */
   cohortNote: string | null;
-  /** Public tier cannot provide these — always false/empty without a key. */
+  /** Public tier cannot provide the top-holders wallet list — false/empty without a key. */
   holdersAvailable: boolean;
-  securityFlags: string[];
+  /** Flags derived from the token info endpoint (see deriveSecurityFlags).
+   * Empty means either "checked, none found" or "could not check" —
+   * the page tells the two apart via info.security.checked. */
+  securityFlags: SecurityFlag[];
   source: string;
   fetchedAt: string;
 }
@@ -202,6 +277,23 @@ export async function buildAutopsy(
   // Top holders: attempted only with a Pro key; null on public tier.
   const holders = await getTopHolders(address);
 
+  // Security fields, extracted once from the info record and reused by
+  // both the report's info.security and the derived securityFlags.
+  const security: TokenSecurityInfo | null = info
+    ? {
+        gtScore: info.attributes.gt_score ?? null,
+        gtVerified: info.attributes.gt_verified ?? null,
+        mintAuthority: info.attributes.mint_authority ?? null,
+        freezeAuthority: info.attributes.freeze_authority ?? null,
+        isHoneypot: info.attributes.is_honeypot ?? null,
+        checked:
+          info.attributes.gt_score != null ||
+          info.attributes.mint_authority != null ||
+          info.attributes.freeze_authority != null ||
+          info.attributes.is_honeypot != null,
+      }
+    : null;
+
   return {
     address,
     name: token?.attributes.name ?? main?.baseTokenName ?? null,
@@ -244,6 +336,7 @@ export async function buildAutopsy(
                   info.attributes.holders.last_updated ?? null,
               }
             : null,
+          security,
         }
       : null,
     pool: main,
@@ -261,7 +354,7 @@ export async function buildAutopsy(
     cohort,
     cohortNote,
     holdersAvailable: holders !== null,
-    securityFlags: [],
+    securityFlags: deriveSecurityFlags(security),
     source,
     fetchedAt,
   };

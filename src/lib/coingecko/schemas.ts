@@ -196,6 +196,27 @@ export const tokenInfoAttributesSchema = z
     telegram_handle: z.string().nullable().optional(),
     twitter_handle: z.string().nullable().optional(),
     description: z.string().nullable().optional(),
+    // Trust + security fields, from the same info record. Verified
+    // live on the PUBLIC tier (USDC 2026-12-09): gt_score 79.2,
+    // mint_authority "yes", freeze_authority "yes",
+    // is_honeypot "unknown". The *_authority / is_honeypot values are
+    // the strings "yes" / "no" / "unknown" — never booleans.
+    gt_score: z.number().nullable().optional(),
+    gt_score_details: z
+      .object({
+        pool: z.number().nullable().optional(),
+        transaction: z.number().nullable().optional(),
+        creation: z.number().nullable().optional(),
+        info: z.number().nullable().optional(),
+        holders: z.number().nullable().optional(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
+    gt_verified: z.boolean().nullable().optional(),
+    mint_authority: z.string().nullable().optional(),
+    freeze_authority: z.string().nullable().optional(),
+    is_honeypot: z.string().nullable().optional(),
     // Holder count + supply split. Verified live on the PUBLIC tier
     // (USDC 2026-12-09). Absent when the token has no info record.
     holders: z
