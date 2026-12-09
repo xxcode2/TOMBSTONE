@@ -3,6 +3,9 @@ import {
   THRESHOLDS,
   ageDays,
   cohortDay,
+  fmtAge,
+  fmtChangePct,
+  fmtPriceUsd,
   isAlive,
   median,
   percentileRank,
@@ -118,5 +121,34 @@ describe("helpers", () => {
     expect(percentileRank(1, [1, 2, 3, 4])).toBe(0);
     expect(percentileRank(3, [1, 2, 3, 4])).toBe(50);
     expect(percentileRank(3, [])).toBeNull();
+  });
+});
+
+describe("formatters", () => {
+  it("fmtPriceUsd keeps significant figures for tiny prices", () => {
+    expect(fmtPriceUsd(0.00001745)).toBe("$0.00001745");
+    expect(fmtPriceUsd(0.00000557)).toBe("$0.00000557");
+    expect(fmtPriceUsd(0.01234)).toBe("$0.0123");
+    expect(fmtPriceUsd(1.234)).toBe("$1.23");
+    expect(fmtPriceUsd(1234.5)).toBe("$1,234.50");
+    expect(fmtPriceUsd(null)).toBe("—");
+    expect(fmtPriceUsd(0)).toBe("$0");
+  });
+
+  it("fmtChangePct signs the percent and shows — when unknown", () => {
+    expect(fmtChangePct(12.34)).toBe("+12.3%");
+    expect(fmtChangePct(-5.26)).toBe("-5.3%");
+    expect(fmtChangePct(0)).toBe("0.0%");
+    expect(fmtChangePct(null)).toBe("—");
+  });
+
+  it("fmtAge renders relative age in m/h/d", () => {
+    const now = new Date("2026-12-09T12:00:00Z");
+    expect(fmtAge("2026-12-09T11:48:00Z", now)).toBe("12m");
+    expect(fmtAge("2026-12-09T09:00:00Z", now)).toBe("3h");
+    expect(fmtAge("2026-12-07T12:00:00Z", now)).toBe("2d");
+    expect(fmtAge("2026-12-09T12:00:00Z", now)).toBe("0m");
+    expect(fmtAge(null, now)).toBe("—");
+    expect(fmtAge("not-a-date", now)).toBe("—");
   });
 });

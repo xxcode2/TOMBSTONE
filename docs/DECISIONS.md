@@ -81,3 +81,25 @@ Repo `xxcode2/TOMBSTONE` created 2026-12-09 (during the hackathon
 window that opened 1 Dec). No code copied from the Builder Kit or any
 prior project; the TailScope scaffold in
 `~/workspace/superteam-longtail-dashboard/` was not reused.
+
+## 11. Fresh pools table: dense data table, fallback token icons
+
+The Graveyard "Fresh pools" list is a CoinGecko-style table
+(TOKEN | PRICE | LIQUIDITY | FDV | 24H VOL | AGE) instead of plain
+text rows. Default sort stays newest-first; the PRICE header toggles
+price desc/asc (null prices sort last), AGE restores newest-first.
+FDV and 24H VOL hide below the `sm` breakpoint; TOKEN + PRICE + AGE
+stay visible. Prices use `fmtPriceUsd` (significant figures —
+`fmtUsd` would render $0.00001745 as "$0"); 24h change is shown in
+percentage points as the API reports it; AGE is relative ("12m",
+"3h", "2d"). Unknown values render "—", never invented.
+
+Token icons: **fallback initials tiles are in use, not real logos.**
+`image_url` exists only on token objects (`tokenAttributesSchema`,
+`tokenInfoAttributesSchema`) — pool objects carry no image, only a
+base-token id in `relationships`. Plumbing real icons would need one
+extra `/tokens/{address}` call per row (20 calls per render), which
+would blow the public-tier rate budget, and guessing icon URLs is
+forbidden. The tile shows the first 1–2 letters of the symbol on a
+violet-tinted circle; if the API ever returns an image per pool, add
+an optional `imageUrl` to `PoolRecord` and render it instead.

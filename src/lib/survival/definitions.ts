@@ -239,3 +239,46 @@ export function fmtPct(ratio: number | null | undefined, digits = 1): string {
   if (ratio === null || ratio === undefined || Number.isNaN(ratio)) return "—";
   return `${(ratio * 100).toFixed(digits)}%`;
 }
+
+/**
+ * Price formatting for token prices, which are usually far below $1.
+ * fmtUsd would render $0.00001745 as "$0", so prices get significant
+ * figures instead: $0.00001745, $0.0123, $1.23, $1,234.56.
+ */
+export function fmtPriceUsd(n: number | null | undefined): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return "—";
+  const abs = Math.abs(n);
+  if (abs === 0) return "$0";
+  if (abs >= 1000) return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (abs >= 1) return `$${n.toFixed(2)}`;
+  if (abs >= 0.01) return `$${n.toFixed(4)}`;
+  // Tiny prices: keep up to 4 significant figures (0.00001745 ->
+  // $0.00001745), trimming the padding zeros toFixed adds.
+  const decimals = Math.min(12, Math.max(2, -Math.floor(Math.log10(abs)) + 3));
+  return `$${n.toFixed(decimals).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")}`;
+}
+
+/**
+ * 24h change, in percentage points as the API reports it
+ * (e.g. -5.2 means -5.2%, not a ratio). Always signed when known.
+ */
+export function fmtChangePct(pct: number | null | undefined): string {
+  if (pct === null || pct === undefined || Number.isNaN(pct)) return "—";
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(1)}%`;
+}
+
+/** Relative age from an ISO timestamp: "12m", "3h", "2d". "—" when unknown/invalid. */
+export function fmtAge(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return "—";
+  const diffMs = now.getTime() - t;
+  if (diffMs < 0) return "—";
+  const minutes = Math.floor(diffMs / 60_000);
+  if (minutes < 1) return "0m";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
