@@ -54,6 +54,26 @@ body {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border-radius: 1rem;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .glass:hover {
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  /* Hover lift for interactive cards (stat cards, headline cards).
+     Transform-only, so it never shifts layout. */
+  .lift {
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .lift:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  /* Table rows highlight smoothly on hover. */
+  table tbody tr {
+    transition: background-color 0.15s ease;
   }
 
   .glass-strong {
@@ -90,6 +110,7 @@ body {
   }
   .btn:hover {
     background: rgba(255, 255, 255, 0.1);
+    transform: translateY(-1px);
   }
   .btn:active {
     transform: translateY(1px);
@@ -186,6 +207,14 @@ body {
     transform: translateY(0);
   }
 
+  /* Market-table row stagger: rows fade + rise briefly when a tab's
+     table first mounts or the tab switches (PoolTable replays it via a
+     tbody key change). Visual only — rows stay clickable throughout;
+     sorting never waits on the animation. */
+  .row-in {
+    animation: row-in 0.3s ease both;
+  }
+
   .marquee-track {
     display: flex;
     width: max-content;
@@ -202,6 +231,17 @@ body {
     opacity: 0.5;
     animation: drift 26s ease-in-out infinite alternate;
     will-change: transform;
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -278,6 +318,10 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* One global kill-switch for every animation on the site — entrance
+     reveals, odometers (which also check it in JS), row staggers,
+     hovers, marquees, aurora drift, shimmer. Content appears at its
+     final state at once; nothing is hidden waiting for motion. */
   *,
   *::before,
   *::after {

@@ -1,45 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import GlassCard from "@/components/GlassCard";
 import AttributionBadge from "@/components/AttributionBadge";
+import Reveal from "@/components/Reveal";
 import Link from "next/link";
-
-/** Scroll-reveal wrapper: fades + rises once when the section enters
- * the viewport. No new dependency — plain IntersectionObserver + CSS.
- * Content is visible immediately when IO is unavailable. */
-function Reveal({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Visible immediately when IntersectionObserver is unavailable
-  // (no JS-driven reveal possible) — no setState in the effect.
-  const [visible, setVisible] = useState(
-    () => typeof IntersectionObserver === "undefined",
-  );
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const obs = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setVisible(true);
-          obs.disconnect();
-        }
-      },
-      { threshold: 0.08 },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-  return (
-    <div
-      ref={ref}
-      className={`reveal ${visible ? "is-visible" : ""}`}
-      style={delay ? { transitionDelay: `${delay}ms` } : undefined}
-    >
-      {children}
-    </div>
-  );
-}
 
 function SectionHeading({ num, title }: { num: string; title: string }) {
   return (

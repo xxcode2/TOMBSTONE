@@ -6,6 +6,7 @@ import AttributionBadge from "@/components/AttributionBadge";
 import EmptyState from "@/components/EmptyState";
 import ErrorState from "@/components/ErrorState";
 import GlassCard from "@/components/GlassCard";
+import Reveal from "@/components/Reveal";
 import { IconCheck, IconCopy } from "@/components/icons";
 
 function threadify(markdown: string): string {
@@ -65,6 +66,7 @@ export default function ObituaryPage() {
         />
       ) : data ? (
         <>
+          <Reveal>
           <GlassCard label="This week's obituary">
             <p className="text-xs font-semibold uppercase tracking-widest text-muted">
               Week of {data.weekOf} · generated {new Date(data.generatedAt).toLocaleString()} · {data.poolsTracked} pools tracked
@@ -130,7 +132,9 @@ export default function ObituaryPage() {
               </button>
             </div>
           </GlassCard>
+          </Reveal>
 
+          <Reveal delay={120}>
           <GlassCard label="Archive">
             <h2 className="mb-3 font-display text-xl font-bold">Archive</h2>
             {data.archive && data.archive.length > 0 ? (
@@ -149,6 +153,7 @@ export default function ObituaryPage() {
               </p>
             )}
           </GlassCard>
+          </Reveal>
         </>
       ) : (
         <EmptyState title="Weekly note not generated yet" body="The live API did not return usable data just now. Nothing is stored, so there is no older note to fall back on — retry in a moment." />

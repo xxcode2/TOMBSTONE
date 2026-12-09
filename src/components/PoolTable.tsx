@@ -70,12 +70,18 @@ export default function PoolTable({
   caption,
   defaultSort = "newest",
   layout = "standard",
+  staggerKey,
 }: {
   pools: PoolRecord[];
   limit?: number;
   caption: string;
   defaultSort?: SortKey;
   layout?: "standard" | "market";
+  /** When set, rows stagger in briefly on mount and whenever the key
+   * changes (the landing Market tabs pass the active tab). The tbody
+   * remounts on a key change, so sort state is preserved while the
+   * animation replays. Omit it and rows render instantly. */
+  staggerKey?: string;
 }) {
   const router = useRouter();
   const [sort, setSort] = useState<SortKey>(defaultSort);
@@ -183,15 +189,16 @@ export default function PoolTable({
             </th>
           </tr>
         </thead>
-        <tbody>
-          {sorted.slice(0, limit).map((p) => {
+        <tbody key={staggerKey ?? "static"}>
+          {sorted.slice(0, limit).map((p, i) => {
             const symbol = p.baseTokenSymbol ?? "—";
             const change = p.priceChange24hPct;
             return (
               <tr
                 key={p.address}
                 onClick={() => router.push(`/autopsy/${p.baseTokenAddress}`)}
-                className="cursor-pointer border-b border-white/5 hover:bg-white/[0.03]"
+                className={`cursor-pointer border-b border-white/5 hover:bg-white/[0.03] ${staggerKey ? "row-in" : ""}`}
+                style={staggerKey ? { animationDelay: `${Math.min(i, 9) * 30}ms` } : undefined}
               >
                 <td className="py-2.5 pr-2">
                   <span className="flex items-center gap-2.5">

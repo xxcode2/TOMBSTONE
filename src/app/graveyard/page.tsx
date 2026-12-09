@@ -11,6 +11,7 @@ import FilterBar, { type Strictness } from "@/components/FilterBar";
 import GlassCard from "@/components/GlassCard";
 import LaunchpadTable from "@/components/LaunchpadTable";
 import PoolTable from "@/components/PoolTable";
+import Reveal from "@/components/Reveal";
 import SurvivalChart, { colorForDex } from "@/components/SurvivalChart";
 import type { CohortSummary } from "@/lib/survival/cohorts";
 import { IconX } from "@/components/icons";
@@ -134,6 +135,7 @@ export default function GraveyardPage() {
         />
       ) : (
         <>
+          <Reveal>
           <GlassCard label="Survival curves">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-xl font-bold">Survival curves by launchpad</h2>
@@ -147,7 +149,9 @@ export default function GraveyardPage() {
               <EmptyState title="No curves for this filter" body="Try another launchpad or strictness." />
             )}
           </GlassCard>
+          </Reveal>
 
+          <Reveal delay={80}>
           <GlassCard label="Cohort heatmap">
             <h2 className="mb-3 font-display text-xl font-bold">Cohort heatmap</h2>
             {filteredCohorts.length > 0 ? (
@@ -156,7 +160,9 @@ export default function GraveyardPage() {
               <EmptyState title="No cohorts for this filter" body="Try another launchpad or strictness." />
             )}
           </GlassCard>
+          </Reveal>
 
+          <Reveal delay={160}>
           <GlassCard label="Launchpad league">
             <h2 className="mb-3 font-display text-xl font-bold">Launchpad league</h2>
             {filteredLeague.length > 0 ? (
@@ -168,7 +174,9 @@ export default function GraveyardPage() {
               Click a row to expand its per-day cohorts. “small n” means n &lt; 10 — treat the survival % as low-confidence.
             </p>
           </GlassCard>
+          </Reveal>
 
+          <Reveal delay={240}>
           <GlassCard label="Fresh pools">
             <h2 className="mb-1 font-display text-xl font-bold">Fresh pools</h2>
             <p className="mb-3 text-xs text-muted">
@@ -185,6 +193,7 @@ export default function GraveyardPage() {
               <EmptyState title="No fresh pools match" body="Lower the minimum liquidity or pick another launchpad." />
             )}
           </GlassCard>
+          </Reveal>
         </>
       )}
 

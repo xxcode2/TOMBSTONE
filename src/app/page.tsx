@@ -12,6 +12,7 @@ import GlassCard from "@/components/GlassCard";
 import LiveTicker from "@/components/LiveTicker";
 import OdometerNumber from "@/components/OdometerNumber";
 import PoolTable from "@/components/PoolTable";
+import Reveal from "@/components/Reveal";
 import StatCard from "@/components/StatCard";
 import SurvivalChart, { colorForDex } from "@/components/SurvivalChart";
 import TokenInput from "@/components/TokenInput";
@@ -109,18 +110,21 @@ export default function Home() {
         <div className="mt-8 grid gap-4 sm:grid-cols-3">
           <StatCard
             label="Pools tracked"
+            className="lift"
             value={cohorts.status === "loading" ? <span className="shimmer inline-block h-9 w-28 rounded" /> : <OdometerNumber value={cohorts.data?.poolsTracked ?? 0} />}
             sub={cohorts.data ? `Live from the API · fetched ${new Date(cohorts.data.fetchedAt).toLocaleTimeString()} · no database` : "Loading live data…"}
           />
           <StatCard
             label="Stillborn in the fresh sample"
-            value={fresh?.stillbornShare == null ? "—" : fmtPct(fresh.stillbornShare)}
+            className="lift"
+            value={fresh?.stillbornShare == null ? "—" : <OdometerNumber value={fresh.stillbornShare * 100} format={(n) => fmtPct(n / 100)} />}
             sub={fresh ? `${fresh.n} pools first seen in the last 24h · median FDV ${fmtUsd(fresh.medianFdvUsd)}` : "Loading live data…"}
             tone={fresh?.stillbornShare != null && fresh.stillbornShare > 0.5 ? "dead" : "support"}
           />
           <StatCard
             label="7-day survival (median launchpad)"
-            value={overall7d === null ? "—" : fmtPct(overall7d)}
+            className="lift"
+            value={overall7d === null ? "—" : <OdometerNumber value={overall7d * 100} format={(n) => fmtPct(n / 100)} />}
             sub={overall7d === null ? "Not enough live data yet — day-7 survival needs pools with a week of price history." : `Across ${s7.length} launchpads with enough data`}
             tone={overall7d === null ? "ink" : overall7d >= 0.25 ? "alive" : "dead"}
           />
@@ -143,13 +147,14 @@ export default function Home() {
       {/* Headline stats */}
       <section aria-label="This week in the graveyard">
         <div className="grid gap-4 md:grid-cols-3">
-          <GlassCard label="Safest launchpad">
+          <Reveal className="h-full">
+          <GlassCard label="Safest launchpad" className="lift h-full">
             <p className="text-xs font-semibold uppercase tracking-widest text-muted">Safest launchpad this week</p>
             {safest ? (
               <>
                 <p className="mt-2 font-display text-2xl font-bold text-alive">{safest.dexId}</p>
                 <p className="mt-1 text-sm text-muted tnum">
-                  {fmtPct(safest.survival7d)} survive 7 days (n={safest.survival7dN} measured)
+                  <OdometerNumber value={(safest.survival7d ?? 0) * 100} format={(n) => fmtPct(n / 100)} /> survive 7 days (n={safest.survival7dN} measured)
                 </p>
               </>
             ) : (
@@ -157,13 +162,15 @@ export default function Home() {
             )}
             {!safest ? <p className="mt-1 text-sm text-muted">Not enough data yet (needs n ≥ 10 measured).</p> : null}
           </GlassCard>
-          <GlassCard label="Deadliest launchpad">
+          </Reveal>
+          <Reveal delay={80} className="h-full">
+          <GlassCard label="Deadliest launchpad" className="lift h-full">
             <p className="text-xs font-semibold uppercase tracking-widest text-muted">Deadliest launchpad this week</p>
             {deadliest ? (
               <>
                 <p className="mt-2 font-display text-2xl font-bold text-dead">{deadliest.dexId}</p>
                 <p className="mt-1 text-sm text-muted tnum">
-                  {fmtPct(deadliest.survival7d)} survive 7 days (n={deadliest.survival7dN} measured)
+                  <OdometerNumber value={(deadliest.survival7d ?? 0) * 100} format={(n) => fmtPct(n / 100)} /> survive 7 days (n={deadliest.survival7dN} measured)
                 </p>
               </>
             ) : (
@@ -171,22 +178,26 @@ export default function Home() {
             )}
             {!deadliest ? <p className="mt-1 text-sm text-muted">Not enough data yet (needs n ≥ 10 measured).</p> : null}
           </GlassCard>
-          <GlassCard label="Fresh sample below Standard">
+          </Reveal>
+          <Reveal delay={160} className="h-full">
+          <GlassCard label="Fresh sample below Standard" className="lift h-full">
             <p className="text-xs font-semibold uppercase tracking-widest text-muted">Fresh sample below Standard thresholds</p>
-            <p className="mt-2 font-display text-2xl font-bold">{fresh?.deadShare == null ? "—" : fmtPct(fresh.deadShare)}</p>
+            <p className="mt-2 font-display text-2xl font-bold">{fresh?.deadShare == null ? "—" : <OdometerNumber value={fresh.deadShare * 100} format={(n) => fmtPct(n / 100)} />}</p>
             <p className="mt-1 text-sm text-muted">
               {fresh ? `of ${fresh.n} pools first seen in the last 24h — below the alive thresholds, most only minutes old` : "Loading…"}
             </p>
           </GlassCard>
+          </Reveal>
         </div>
       </section>
 
       {/* Market — one tabbed table: Trending | Top Gainers | Top Losers | Fresh Launches */}
+      <Reveal>
       <section aria-label="Market">
         <GlassCard label="Market">
           <div className="mb-3 flex items-center justify-between gap-4">
             <p className="text-xs font-semibold uppercase tracking-[0.3em] text-spectral">Market</p>
-            <Link href="/graveyard" className="text-sm font-semibold text-spectral hover:underline">
+            <Link href="/graveyard" className="text-sm font-semibold text-spectral transition-colors hover:underline">
               Open Screener →
             </Link>
           </div>
@@ -198,7 +209,7 @@ export default function Home() {
                 role="tab"
                 aria-selected={marketTab === tab}
                 onClick={() => setMarketTab(tab)}
-                className={`flex-1 whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold ${
+                className={`flex-1 whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold transition-colors ${
                   marketTab === tab ? "border border-spectral/50 bg-spectral/10 text-ink" : "text-muted hover:text-ink"
                 }`}
               >
@@ -222,6 +233,7 @@ export default function Home() {
               caption={marketCaptions[marketTab]}
               defaultSort={marketTab === "fresh" ? "newest" : "ranked"}
               layout="market"
+              staggerKey={marketTab}
             />
           ) : (
             <EmptyState title={marketEmpty[marketTab].title} body={marketEmpty[marketTab].body} />
@@ -233,8 +245,10 @@ export default function Home() {
           </p>
         </GlassCard>
       </section>
+      </Reveal>
 
       {/* Curve preview */}
+      <Reveal>
       <section aria-label="Survival curve preview">
         {cohorts.status === "loading" ? (
           <GlassCard label="Survival curve">
@@ -263,6 +277,7 @@ export default function Home() {
           <EmptyState title="No survival curves yet" body="Cohorts need pools with price history before a curve can be drawn." />
         )}
       </section>
+      </Reveal>
 
     </div>
   );

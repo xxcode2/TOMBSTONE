@@ -7,6 +7,7 @@ import { useApi, type AutopsyReport, isValidSolanaAddress, shortAddr } from "@/c
 import AttributionBadge from "@/components/AttributionBadge";
 import EmptyState from "@/components/EmptyState";
 import GlassCard from "@/components/GlassCard";
+import Reveal from "@/components/Reveal";
 import VerdictStamp from "@/components/VerdictStamp";
 import { IconWallet } from "@/components/icons";
 import Link from "next/link";
@@ -91,6 +92,7 @@ export default function WalletPage() {
         <p className="mt-2 text-xs text-muted"><AttributionBadge /></p>
       </header>
 
+      <Reveal>
       <GlassCard label="Connect wallet">
         <div className="flex items-start gap-3">
           <span className="text-spectral"><IconWallet size={22} /></span>
@@ -134,6 +136,7 @@ export default function WalletPage() {
           PnL is unavailable on the public tier — cost basis is not exposed by the free endpoints, so we do not guess it.
         </p>
       </GlassCard>
+      </Reveal>
 
       {loading ? (
         <GlassCard label="Loading holdings">
@@ -168,6 +171,7 @@ function HoldingList({
 }) {
   return (
     <div className="flex flex-col gap-6">
+      <Reveal>
       <GlassCard label="Portfolio pulse">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -191,6 +195,7 @@ function HoldingList({
           cost basis, so we show value at current price only where a price is known.
         </p>
       </GlassCard>
+      </Reveal>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import EmptyState from "@/components/EmptyState";
 import ErrorState from "@/components/ErrorState";
 import GlassCard from "@/components/GlassCard";
 import LiveTrades from "@/components/LiveTrades";
+import Reveal from "@/components/Reveal";
 import ShareMenu from "@/components/ShareMenu";
 import TombstoneCard from "@/components/TombstoneCard";
 import TokenInput from "@/components/TokenInput";
@@ -242,6 +243,7 @@ export default function AutopsyClient({ address }: { address: string }) {
 
           <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
             <div className="flex flex-col gap-6">
+              <Reveal>
               <GlassCard label="Liquidity and volume timeline">
                 <h2 className="mb-3 font-display text-xl font-bold">Liquidity &amp; volume timeline</h2>
                 {report.timeline.length > 1 ? (
@@ -302,9 +304,13 @@ export default function AutopsyClient({ address }: { address: string }) {
                   />
                 </dl>
               </GlassCard>
+              </Reveal>
 
+              <Reveal delay={80}>
               <LiveTrades address={report.address} symbol={report.symbol} />
+              </Reveal>
 
+              <Reveal delay={120}>
               <GlassCard label="Price path vs cohort">
                 <h2 className="mb-3 font-display text-xl font-bold">Price path vs cohort median</h2>
                 <p className="text-sm">
@@ -337,7 +343,9 @@ export default function AutopsyClient({ address }: { address: string }) {
                   </ul>
                 </div>
               </GlassCard>
+              </Reveal>
 
+              <Reveal delay={160}>
               <GlassCard label="Holder concentration">
                 <h2 className="mb-1 font-display text-xl font-bold">Holder concentration</h2>
                 <p className="mb-4 text-xs text-muted">Who holds the supply — the fewer wallets at the top, the harder a few sells can hit the price.</p>
@@ -421,7 +429,9 @@ export default function AutopsyClient({ address }: { address: string }) {
                   />
                 )}
               </GlassCard>
+              </Reveal>
 
+              <Reveal delay={200}>
               <GlassCard label="Security flags">
                 <h2 className="mb-1 font-display text-xl font-bold">Security flags</h2>
                 <p className="mb-4 text-xs text-muted">Mint/freeze authority, honeypot status and trust score, straight from CoinGecko&apos;s token record.</p>
@@ -522,7 +532,9 @@ export default function AutopsyClient({ address }: { address: string }) {
                   />
                 )}
               </GlassCard>
+              </Reveal>
 
+              <Reveal delay={240}>
               <GlassCard label="Verdict and causes">
                 <h2 className="mb-3 font-display text-xl font-bold">Verdict</h2>
                 <div className="flex flex-wrap items-start gap-4">
@@ -625,10 +637,14 @@ export default function AutopsyClient({ address }: { address: string }) {
                   </div>
                 ) : null}
               </GlassCard>
+              </Reveal>
             </div>
 
             <div className="flex flex-col gap-6">
+              <Reveal>
               <TombstoneCard report={report} />
+              </Reveal>
+              <Reveal delay={80}>
               <GlassCard label="Share">
                 <h2 className="mb-3 font-display text-lg font-bold">Share this autopsy</h2>
                 <ShareMenu address={report.address} name={report.name} verdict={report.verdict} />
@@ -636,6 +652,7 @@ export default function AutopsyClient({ address }: { address: string }) {
                   PNG is rendered server-side from the same report (<code className="font-mono">/api/card/[address]</code>).
                 </p>
               </GlassCard>
+              </Reveal>
               <p className="text-xs text-muted">
                 <AttributionBadge /> · Source: {report.source} · fetched {new Date(report.fetchedAt).toLocaleString()}
               </p>
