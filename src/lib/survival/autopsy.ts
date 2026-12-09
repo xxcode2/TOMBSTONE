@@ -52,6 +52,16 @@ export interface AutopsyReport {
     telegram: string | null;
     discord: string | null;
     description: string | null;
+    /** Holder count + supply split, from the token info endpoint.
+     * Null when the token has no info record (e.g. BONK: /info 404s). */
+    holders: {
+      count: number | null;
+      top10Pct: number | null;
+      p11_20Pct: number | null;
+      p21_40Pct: number | null;
+      restPct: number | null;
+      lastUpdated: string | null;
+    } | null;
   } | null;
   /** Main pool = highest reserve among the token's pools. */
   pool: PoolRecord | null;
@@ -179,6 +189,25 @@ export async function buildAutopsy(
           telegram: info.attributes.telegram_handle ?? null,
           discord: info.attributes.discord_url ?? null,
           description: info.attributes.description ?? null,
+          holders: info.attributes.holders
+            ? {
+                count: info.attributes.holders.count ?? null,
+                top10Pct:
+                  info.attributes.holders.distribution_percentage?.top_10 ??
+                  null,
+                p11_20Pct:
+                  info.attributes.holders.distribution_percentage?.["11_20"] ??
+                  null,
+                p21_40Pct:
+                  info.attributes.holders.distribution_percentage?.["21_40"] ??
+                  null,
+                restPct:
+                  info.attributes.holders.distribution_percentage?.rest ??
+                  null,
+                lastUpdated:
+                  info.attributes.holders.last_updated ?? null,
+              }
+            : null,
         }
       : null,
     pool: main,

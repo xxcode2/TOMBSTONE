@@ -25,8 +25,10 @@ import {
   poolSchema,
   tokenInfoResponseSchema,
   tokenResponseSchema,
+  tradesResponseSchema,
   type OhlcvCandle,
   type PoolApiObject,
+  type TradeApiObject,
 } from "./schemas";
 
 const PUBLIC_BASE = "https://api.geckoterminal.com/api/v2";
@@ -135,6 +137,10 @@ const TTL_MS: Record<string, number> = {
   token: 300_000,
   token_info: 3_600_000,
   token_pools: 300_000,
+  // Trades refresh fast (the autopsy panel polls every 10s) but the
+  // upstream calls still go through the shared rate budget + coalescing,
+  // so many viewers of one token share a single upstream fetch.
+  trades: 10_000,
 };
 
 async function fetchJson(url: string, attempts = 5): Promise<unknown> {
@@ -303,4 +309,131 @@ export async function getTopHolders(
   } catch {
     return null;
   }
+}
+
+// --- live trades ----------------------------------------------------------
+
+export interface NormalizedTrade {
+  txHash: string;
+  side: "buy" | "sell";
+  /** Price of the scanned token in USD at trade time. */
+  priceUsd: number | null;
+  /** Amount of the scanned token traded. */
+  amount: number | null;
+  volumeUsd: number | null;
+  timestamp: string; // ISO
+  wallet: string | null; // tx_from_address
+}
+
+/**
+ * Map one raw trade to the scanned token's perspective. The side is
+ * decided by the from/to ADDRESSES, not by `kind`: kind is relative
+ * to the pool's base token, and the scanned token is often the quote
+ * (e.g. USDC in the MONERO/USDC pool — a "buy" there pays USDC to buy
+ * MONERO, i.e. the scanned token was SOLD at ~$1). Returns null for a
+ * trade that does not involve the scanned token at all.
+ */
+export function normalizeTrade(
+  t: TradeApiObject,
+  tokenAddress: string,
+): NormalizedTrade | null {
+  const a = t.attributes;
+  const addr = tokenAddress.toLowerCase();
+  const fromAddr = a.from_token_address?.toLowerCase() ?? null;
+  const toAddr = a.to_token_address?.toLowerCase() ?? null;
+  let side: "buy" | "sell" | null = null;
+  if (fromAddr === addr) side = "sell";
+  else if (toAddr === addr) side = "buy";
+  else if (a.kind && (fromAddr === null || toAddr === null)) side = a.kind;
+  else return null;
+  const isSell = side === "sell";
+  return {
+    txHash: a.tx_hash,
+    side,
+    priceUsd: isSell
+      ? (a.price_from_in_usd ?? null)
+      : (a.price_to_in_usd ?? null),
+    amount: isSell
+      ? (a.from_token_amount ?? null)
+      : (a.to_token_amount ?? null),
+    volumeUsd: a.volume_in_usd ?? null,
+    timestamp: a.block_timestamp,
+    wallet: a.tx_from_address ?? null,
+  };
+}
+
+/**
+ * Recent trades for a token, newest first (max 30).
+ *
+ * Plan reality (verified live 2026-12-09):
+ * - GET /tokens/{address}/trades is Analyst+ gated: 401/404 on the
+ *   public tier. With a Pro key it is tried first (all pools at once).
+ * - Fallback — also the only path on the public tier: trades of the
+ *   token's main pool (highest reserve) via
+ *   GET /pools/{pool}/trades?token={address}, which returned 200 with
+ *   300 real trades on the public tier. Note the `token=` param does
+ *   NOT flip `kind` to the scanned token — kind stays relative to the
+ *   pool's base token, so normalizeTrade decides the side from the
+ *   from/to addresses instead (verified live: a "buy" in the MONERO/USDC
+ *   pool sells USDC at ~$1).
+ * - No key present: the token-trades attempt is skipped entirely so the
+ *   10s poll does not burn one rate-budget slot per refresh on a 401.
+ * Returns an empty list (never throws for "no trades") when neither
+ * path yields trades; callers show an honest empty state.
+ */
+export async function getTokenTrades(tokenAddress: string): Promise<{
+  trades: NormalizedTrade[];
+  scope: "token" | "pool";
+  poolAddress: string | null;
+  poolName: string | null;
+  endpoint: string;
+}> {
+  const tokenEndpoint = `/networks/${NETWORK}/tokens/${tokenAddress}/trades`;
+  return cached(`trades:${tokenAddress}`, "trades", async () => {
+    if (hasProKey()) {
+      try {
+        const raw = await fetchJson(`${baseUrl()}${tokenEndpoint}`);
+        const parsed = tradesResponseSchema.parse(raw);
+        return {
+          trades: parsed.data
+            .map((t) => normalizeTrade(t, tokenAddress))
+            .filter((t): t is NormalizedTrade => t !== null)
+            .slice(0, 30),
+          scope: "token" as const,
+          poolAddress: null,
+          poolName: null,
+          endpoint: `/onchain${tokenEndpoint}`,
+        };
+      } catch {
+        // Fall through to the main-pool fallback below.
+      }
+    }
+    const pools = await getTokenPools(tokenAddress).catch(() => []);
+    const sorted = [...pools].sort(
+      (a, b) => (b.attributes.reserve_in_usd ?? 0) - (a.attributes.reserve_in_usd ?? 0),
+    );
+    const main = sorted[0];
+    if (!main) {
+      return {
+        trades: [],
+        scope: "pool" as const,
+        poolAddress: null,
+        poolName: null,
+        endpoint: `/onchain${tokenEndpoint}`,
+      };
+    }
+    const poolEndpoint = `/networks/${NETWORK}/pools/${main.attributes.address}/trades?token=${tokenAddress}`;
+    const raw = await fetchJson(`${baseUrl()}${poolEndpoint}`);
+    const parsed = tradesResponseSchema.parse(raw);
+    return {
+      trades: parsed.data
+        .map((t) => normalizeTrade(t, tokenAddress))
+        .filter((t): t is NormalizedTrade => t !== null)
+        .slice(0, 30),
+      scope: "pool" as const,
+      poolAddress: main.attributes.address,
+      poolName: main.attributes.name ?? null,
+      endpoint: `/onchain${poolEndpoint}`,
+    };
+  });
 }

@@ -7,6 +7,7 @@ import AttributionBadge from "@/components/AttributionBadge";
 import EmptyState from "@/components/EmptyState";
 import ErrorState from "@/components/ErrorState";
 import GlassCard from "@/components/GlassCard";
+import LiveTrades from "@/components/LiveTrades";
 import ShareMenu from "@/components/ShareMenu";
 import TombstoneCard from "@/components/TombstoneCard";
 import TokenInput from "@/components/TokenInput";
@@ -192,6 +193,8 @@ export default function AutopsyPage({ params }: { params: Promise<{ address: str
                 </dl>
               </GlassCard>
 
+              <LiveTrades address={report.address} symbol={report.symbol} />
+
               <GlassCard label="Price path vs cohort">
                 <h2 className="mb-3 font-display text-xl font-bold">Price path vs cohort median</h2>
                 <p className="text-sm">
@@ -227,12 +230,50 @@ export default function AutopsyPage({ params }: { params: Promise<{ address: str
 
               <GlassCard label="Holder concentration">
                 <h2 className="mb-2 font-display text-xl font-bold">Holder concentration</h2>
-                {report.holdersAvailable ? (
-                  <p className="text-sm text-muted">Holder data is available for this token, but the public-tier response does not include a holder breakdown — see Methodology for what the Analyst tier adds.</p>
+                {report.info?.holders ? (
+                  <>
+                    <p className="text-sm">
+                      <span className="font-bold tnum">
+                        {report.info.holders.count !== null
+                          ? report.info.holders.count.toLocaleString("en-US")
+                          : "—"}
+                      </span>{" "}
+                      holders
+                    </p>
+                    <ul className="mt-3 space-y-2 text-sm">
+                      {(
+                        [
+                          ["Top 10 holders", report.info.holders.top10Pct],
+                          ["Holders 11–20", report.info.holders.p11_20Pct],
+                          ["Holders 21–40", report.info.holders.p21_40Pct],
+                          ["Rest", report.info.holders.restPct],
+                        ] as Array<[string, number | null]>
+                      ).map(([label, pct]) => (
+                        <li key={label} className="flex items-center gap-3">
+                          <span className="w-28 shrink-0 text-xs text-muted">{label}</span>
+                          <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
+                            <span
+                              className="block h-full rounded-full bg-spectral"
+                              style={{ width: `${Math.min(Math.max(pct ?? 0, 0), 100)}%` }}
+                            />
+                          </span>
+                          <span className="w-14 shrink-0 text-right tnum">
+                            {pct !== null ? `${pct.toFixed(1)}%` : "—"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-3 text-xs text-muted">
+                      Source: GET /onchain/networks/solana/tokens/{report.address}/info · Data by CoinGecko
+                      {report.info.holders.lastUpdated
+                        ? ` · holders as of ${new Date(report.info.holders.lastUpdated).toLocaleString()}`
+                        : ""}
+                    </p>
+                  </>
                 ) : (
                   <EmptyState
-                    title="Holder data requires a CoinGecko Analyst key"
-                    body="Top-holder concentration is not available on the public tier. We show this honestly instead of inventing a distribution."
+                    title="No holder data for this token"
+                    body="CoinGecko has no info record for this token, so no holder count or distribution is available. We show this honestly instead of inventing a distribution."
                   />
                 )}
               </GlassCard>

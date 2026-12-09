@@ -10,8 +10,17 @@
  *   GET /networks/solana/tokens/{address}
  *   GET /networks/solana/tokens/{address}/info
  *   GET /networks/solana/tokens/{address}/pools
+ *   GET /networks/solana/pools/{address}/trades
  * NOT available on the public tier (verified 401):
  *   GET /networks/solana/tokens/{address}/top_holders  (needs API key)
+ *   GET /networks/solana/tokens/{address}/trades  (Analyst+; 401/404
+ *     on the public tier — the live-trades fallback is the token's main
+ *     pool's /trades, which IS public)
+ * Token info DOES return holder data on the public tier (verified live
+ * 2026-12-09 for USDC): holders.count + distribution_percentage
+ * {top_10, 11_20, 21_40, rest}. Some tokens have no info record at all
+ * (BONK: /info and /pools both 404, verified twice) — callers must
+ * treat a missing info record as "unknown", never as zero holders.
  * Pagination beyond page 10 on list endpoints returns 401 on the public
  * tier ("Upgrade to Analyst plan or above"). See docs/API_NOTES.md.
  */
@@ -176,6 +185,26 @@ export const tokenInfoAttributesSchema = z
     telegram_handle: z.string().nullable().optional(),
     twitter_handle: z.string().nullable().optional(),
     description: z.string().nullable().optional(),
+    // Holder count + supply split. Verified live on the PUBLIC tier
+    // (USDC 2026-12-09). Absent when the token has no info record.
+    holders: z
+      .object({
+        count: z.number().nullable().optional(),
+        distribution_percentage: z
+          .object({
+            top_10: numOrNull.optional(),
+            "11_20": numOrNull.optional(),
+            "21_40": numOrNull.optional(),
+            rest: numOrNull.optional(),
+          })
+          .passthrough()
+          .nullable()
+          .optional(),
+        last_updated: z.string().nullable().optional(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
   })
   .passthrough();
 
@@ -195,5 +224,42 @@ export const dexListResponseSchema = z.object({
   data: z.array(dexSchema),
 });
 
+/**
+ * Trade (swap) objects, from GET /networks/solana/pools/{address}/trades
+ * and GET /networks/solana/tokens/{address}/trades. Shape verified live
+ * 2026-12-09 against a real pool-trades payload (LIANG/SOL pool):
+ * `kind` is buy/sell relative to the pool's base token; from/to amounts
+ * and prices follow from_token/to_token. price_*_in_usd are long decimal
+ * strings, hence numOrNull.
+ */
+export const tradeAttributesSchema = z
+  .object({
+    block_number: z.number().nullable().optional(),
+    block_timestamp: z.string(),
+    tx_hash: z.string(),
+    tx_from_address: z.string().nullable().optional(),
+    kind: z.enum(["buy", "sell"]).nullable().optional(),
+    from_token_address: z.string().nullable().optional(),
+    to_token_address: z.string().nullable().optional(),
+    from_token_amount: numOrNull.optional(),
+    to_token_amount: numOrNull.optional(),
+    price_from_in_usd: numOrNull.optional(),
+    price_to_in_usd: numOrNull.optional(),
+    volume_in_usd: numOrNull.optional(),
+    is_anomalous: z.boolean().nullable().optional(),
+  })
+  .passthrough();
+
+export const tradeSchema = z.object({
+  id: z.string(),
+  type: z.string().optional(),
+  attributes: tradeAttributesSchema,
+});
+
+export const tradesResponseSchema = z.object({
+  data: z.array(tradeSchema),
+});
+
 export type PoolApiObject = z.infer<typeof poolSchema>;
 export type TokenApiObject = z.infer<typeof tokenResponseSchema>["data"];
+export type TradeApiObject = z.infer<typeof tradeSchema>;
