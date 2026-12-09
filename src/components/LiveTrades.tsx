@@ -104,13 +104,16 @@ export default function LiveTrades({
 
   useEffect(() => {
     if (!onScreen) return;
-    void load();
+    // Defer the first fetch past mount (setState-in-effect lint rule:
+    // effects subscribe, they don't fetch synchronously).
+    const t0 = setTimeout(() => void load(), 0);
     const t = setInterval(() => void load(), 10_000);
     const onVis = () => {
       if (!document.hidden) void load();
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
+      clearTimeout(t0);
       clearInterval(t);
       document.removeEventListener("visibilitychange", onVis);
     };
