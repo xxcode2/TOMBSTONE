@@ -1,5 +1,6 @@
 import { CAUSE_LABELS, fmtPct, fmtUsd } from "@/lib/survival/definitions";
 import type { AutopsyReport } from "@/lib/survival/autopsy";
+import { TombstoneArt } from "./BrandArt";
 import VerdictStamp from "./VerdictStamp";
 
 export default function TombstoneCard({ report }: { report: AutopsyReport }) {
@@ -20,7 +21,8 @@ export default function TombstoneCard({ report }: { report: AutopsyReport }) {
       role="img"
       aria-label={`Tombstone for ${report.name ?? "unknown token"} ${report.symbol ?? ""}. Verdict: ${report.verdict}. Lifespan ${lifespan}.`}
     >
-      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-muted">Here lies</p>
+      <TombstoneArt width={168} height={161} className="mx-auto -mt-4 w-40" />
+      <p className="mt-2 text-xs font-semibold uppercase tracking-[0.3em] text-muted">Here lies</p>
       <p className="mt-2 font-display text-3xl font-bold leading-tight">{report.name ?? "Unknown token"}</p>
       {report.symbol ? <p className="mt-1 font-mono text-lg text-spectral">${report.symbol}</p> : null}
       <p className="mt-3 font-mono text-sm text-muted">

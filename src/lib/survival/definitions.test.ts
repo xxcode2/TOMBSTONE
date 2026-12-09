@@ -12,7 +12,6 @@ import {
 } from "./definitions";
 
 const std = THRESHOLDS.standard;
-const len = THRESHOLDS.lenient;
 
 describe("isAlive", () => {
   it("passes when all legs clear the thresholds", () => {

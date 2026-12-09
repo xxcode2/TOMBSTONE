@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { fmtPct, fmtUsd } from "@/lib/survival/definitions";
 import { useApi, type CohortsResponse, type PoolsResponse } from "@/components/api";
 import AttributionBadge from "@/components/AttributionBadge";
+import { MascotArt, TombstoneArt } from "@/components/BrandArt";
 import CursorGlow from "@/components/CursorGlow";
 import EmptyState from "@/components/EmptyState";
 import ErrorState from "@/components/ErrorState";
@@ -29,7 +30,7 @@ export default function Home() {
   const league = cohorts.data?.league ?? [];
   const s7 = league.filter((r) => r.survival7d !== null && !r.lowConfidence).map((r) => r.survival7d as number);
   const overall7d = median(s7);
-  const ranked = league.filter((r) => r.survival7d !== null && r.n >= 10);
+  const ranked = league.filter((r) => r.survival7d !== null && r.survival7dN >= 10);
   const safest = ranked.length > 0 ? ranked.reduce((a, b) => ((b.survival7d ?? -1) > (a.survival7d ?? -1) ? b : a)) : null;
   const deadliest = ranked.length > 0 ? ranked.reduce((a, b) => ((b.survival7d ?? 2) < (a.survival7d ?? 2) ? b : a)) : null;
 
@@ -63,21 +64,31 @@ export default function Home() {
 
       {/* Hero */}
       <section className="fade-rise pt-6 sm:pt-10" aria-labelledby="hero-heading">
-        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-spectral">Solana Token Survival Index</p>
-        <h1 id="hero-heading" className="mt-3 max-w-3xl font-display text-4xl font-bold leading-[1.05] sm:text-6xl">
-          Most tokens die within days.{" "}
-          <span className="text-alive">We keep the receipts.</span>
-        </h1>
-        <p className="mt-4 max-w-2xl text-lg text-muted">
-          TOMBSTONE tracks every new Solana token from launch and measures, day by day, which ones are still alive —
-          and which launchpads bury the most.
-        </p>
+        <div className="grid items-center gap-6 lg:grid-cols-[1fr_340px]">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-spectral">Solana Token Survival Index</p>
+            <h1 id="hero-heading" className="mt-3 max-w-3xl font-display text-4xl font-bold leading-[1.05] sm:text-6xl">
+              Most tokens die within days.{" "}
+              <span className="text-alive">We keep the receipts.</span>
+            </h1>
+            <p className="mt-4 max-w-2xl text-lg text-muted">
+              TOMBSTONE tracks every new Solana token from launch and measures, day by day, which ones are still alive —
+              and which launchpads bury the most.
+            </p>
+          </div>
+          <div className="relative mx-auto w-full max-w-[300px] sm:max-w-[340px]">
+            <TombstoneArt priority />
+            <div className="absolute -bottom-4 -left-6 w-24 sm:w-28">
+              <MascotArt size={112} />
+            </div>
+          </div>
+        </div>
 
         <div className="mt-8 grid gap-4 sm:grid-cols-3">
           <StatCard
             label="Pools tracked"
             value={cohorts.status === "loading" ? <span className="shimmer inline-block h-9 w-28 rounded" /> : <OdometerNumber value={cohorts.data?.poolsTracked ?? 0} />}
-            sub={cohorts.data ? `Last snapshot ${cohorts.data.lastSnapshotAt ? new Date(cohorts.data.lastSnapshotAt).toLocaleString() : "—"}` : "Loading live data…"}
+            sub={cohorts.data ? `Live from the API · fetched ${new Date(cohorts.data.fetchedAt).toLocaleTimeString()} · no database` : "Loading live data…"}
           />
           <StatCard
             label="Stillborn in the fresh sample"
@@ -88,7 +99,7 @@ export default function Home() {
           <StatCard
             label="7-day survival (median launchpad)"
             value={overall7d === null ? "—" : fmtPct(overall7d)}
-            sub={overall7d === null ? "Not enough data yet — cohorts are still accumulating." : `Across ${s7.length} launchpads with enough data`}
+            sub={overall7d === null ? "Not enough live data yet — day-7 survival needs pools with a week of price history." : `Across ${s7.length} launchpads with enough data`}
             tone={overall7d === null ? "ink" : overall7d >= 0.25 ? "alive" : "dead"}
           />
         </div>
@@ -116,13 +127,13 @@ export default function Home() {
               <>
                 <p className="mt-2 font-display text-2xl font-bold text-alive">{safest.dexId}</p>
                 <p className="mt-1 text-sm text-muted tnum">
-                  {fmtPct(safest.survival7d)} survive 7 days (n={safest.n})
+                  {fmtPct(safest.survival7d)} survive 7 days (n={safest.survival7dN} measured)
                 </p>
               </>
             ) : (
               <p className="mt-2 font-display text-2xl font-bold">—</p>
             )}
-            {!safest ? <p className="mt-1 text-sm text-muted">Not enough data yet (needs n ≥ 10).</p> : null}
+            {!safest ? <p className="mt-1 text-sm text-muted">Not enough data yet (needs n ≥ 10 measured).</p> : null}
           </GlassCard>
           <GlassCard label="Deadliest launchpad">
             <p className="text-xs font-semibold uppercase tracking-widest text-muted">Deadliest launchpad this week</p>
@@ -130,19 +141,19 @@ export default function Home() {
               <>
                 <p className="mt-2 font-display text-2xl font-bold text-dead">{deadliest.dexId}</p>
                 <p className="mt-1 text-sm text-muted tnum">
-                  {fmtPct(deadliest.survival7d)} survive 7 days (n={deadliest.n})
+                  {fmtPct(deadliest.survival7d)} survive 7 days (n={deadliest.survival7dN} measured)
                 </p>
               </>
             ) : (
               <p className="mt-2 font-display text-2xl font-bold">—</p>
             )}
-            {!deadliest ? <p className="mt-1 text-sm text-muted">Not enough data yet (needs n ≥ 10).</p> : null}
+            {!deadliest ? <p className="mt-1 text-sm text-muted">Not enough data yet (needs n ≥ 10 measured).</p> : null}
           </GlassCard>
-          <GlassCard label="Fresh dead share">
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted">Fresh sample already dead</p>
+          <GlassCard label="Fresh sample below Standard">
+            <p className="text-xs font-semibold uppercase tracking-widest text-muted">Fresh sample below Standard thresholds</p>
             <p className="mt-2 font-display text-2xl font-bold">{fresh?.deadShare == null ? "—" : fmtPct(fresh.deadShare)}</p>
             <p className="mt-1 text-sm text-muted">
-              {fresh ? `of ${fresh.n} pools first seen in the last 24h` : "Loading…"}
+              {fresh ? `of ${fresh.n} pools first seen in the last 24h — below the alive thresholds, most only minutes old` : "Loading…"}
             </p>
           </GlassCard>
         </div>
@@ -156,10 +167,10 @@ export default function Home() {
           </GlassCard>
         ) : cohorts.status === "error" ? (
           <ErrorState title="Survival data unavailable" message={cohorts.error?.message} onRetry={cohorts.retry} rateLimited={cohorts.error?.status === 429} />
-        ) : cohorts.data?.storeEmpty ? (
+        ) : cohorts.data && cohorts.data.league.length === 0 && cohorts.data.cohorts.length === 0 ? (
           <EmptyState
             title="The graveyard is still being dug"
-            body="No pools have been tracked yet. Snapshots accumulate over time; check back after the next snapshot run."
+            body="No pools came back from the live API just now. Nothing is stored, so there is nothing older to fall back on — retry in a moment."
             action={<Link href="/methodology" className="btn">How we measure survival</Link>}
           />
         ) : previewSeries.length > 0 ? (

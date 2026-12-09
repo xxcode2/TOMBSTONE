@@ -13,20 +13,17 @@ import {
 } from "../coingecko/client";
 import {
   ageDays,
-  deathDay,
-  lifespanDays,
-  verdictOf,
   type SurvivalDay,
   type Verdict,
 } from "./definitions";
 import {
   aliveAtDays,
-  cohortPercentile,
+  deathDay,
+  lifespanDays,
   poolToRecord,
-  summarizeCohort,
+  verdictOf,
   type PoolRecord,
 } from "./cohorts";
-import { loadPools } from "../store/snapshots";
 
 export interface AutopsyTimelinePoint {
   date: string; // YYYY-MM-DD
@@ -76,6 +73,8 @@ export interface AutopsyReport {
     survival30d: number | null;
     percentile: number | null;
   } | null;
+  /** Why cohort is null in live-only mode (no stored launch history). */
+  cohortNote: string | null;
   /** Public tier cannot provide these — always false/empty without a key. */
   holdersAvailable: boolean;
   securityFlags: string[];
@@ -111,7 +110,7 @@ export async function buildAutopsy(
   let lifespan = { days: 0, censored: true };
 
   if (main) {
-    const candles = await getPoolOhlcv(main.address, { limit: 60 }).catch(
+    const candles = await getPoolOhlcv(main.address, { limit: 365 }).catch(
       () => [],
     );
     main.ohlcv = candles;
@@ -147,25 +146,12 @@ export async function buildAutopsy(
   const priceRetention =
     launchPriceUsd && main?.priceUsd ? main.priceUsd / launchPriceUsd : null;
 
-  // Cohort comparison: same launch day + same DEX, from the snapshot store.
-  let cohort: AutopsyReport["cohort"] = null;
-  if (main) {
-    const stored = await loadPools();
-    const peers = stored.filter(
-      (p) => p.cohortDay === main.cohortDay && p.dexId === main.dexId,
-    );
-    if (peers.length > 0) {
-      const pct = cohortPercentile(main, peers);
-      const summary = summarizeCohort(peers, main.cohortDay, main.dexId);
-      cohort = {
-        day: main.cohortDay,
-        dexId: main.dexId,
-        n: peers.length,
-        survival30d: summary.survival30d,
-        percentile: pct.percentile,
-      };
-    }
-  }
+  // Cohort comparison: NOT available in live-only mode. Comparing this
+  // token with "tokens launched on the same launchpad on the same day"
+  // requires a stored history of past launches, and this app keeps no
+  // database and no snapshots. The field stays null with an honest
+  // note instead of comparing against an unrelated sample.
+  const cohort: AutopsyReport["cohort"] = null;
 
   // Top holders: attempted only with a Pro key; null on public tier.
   const holders = await getTopHolders(address);
@@ -208,6 +194,8 @@ export async function buildAutopsy(
     timeline,
     aliveAt,
     cohort,
+    cohortNote:
+      "Cohort comparison needs a stored history of past launches. TOMBSTONE keeps no database, so same-day cohort peers cannot be listed — the verdict and timeline above are still computed live from this token's own pool and price history.",
     holdersAvailable: holders !== null,
     securityFlags: [],
     source,

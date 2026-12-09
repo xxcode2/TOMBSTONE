@@ -1,3 +1,4 @@
+import { MascotArt } from "./BrandArt";
 import { IconAlert } from "./icons";
 
 export default function ErrorState({
@@ -13,6 +14,7 @@ export default function ErrorState({
 }) {
   return (
     <div className="glass flex flex-col items-center gap-3 px-6 py-12 text-center" role="alert">
+      <MascotArt size={72} float={false} className="w-[72px]" />
       <span className={rateLimited ? "text-support" : "text-dead"}>
         <IconAlert size={32} />
       </span>

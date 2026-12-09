@@ -3,6 +3,16 @@
 All endpoints were probed from this VM with `curl` before any client
 code was written. Nothing below is copied from docs alone.
 
+## No database, no stored data
+
+TOMBSTONE keeps **no database, no files, no snapshots, no cron jobs**.
+Every number on screen is fetched live from the API below and held
+only in a module-level in-memory cache (TTL per endpoint class, see
+`src/lib/coingecko/client.ts`). Restart the server and everything is
+re-fetched. Where live data cannot answer a question (e.g. true
+day-30 cohorts, same-day cohort peers), the UI says so instead of
+falling back to stored data — there is nothing stored to fall back on.
+
 ## Data source
 
 - **Default (no key): GeckoTerminal public API**
@@ -23,7 +33,7 @@ code was written. Nothing below is copied from docs alone.
 | `GET /networks/solana/dexes` | DEX list (raydium, orca, raydium-clmm, fluxbeam, meteora, dexlab, daos-fun, pumpswap, …). |
 | `GET /networks/solana/dexes/{dex}/pools?page=N` | Established sample per DEX — sorted by reserve desc, includes pools days/weeks old. League table + retrospective cohorts. |
 | `GET /networks/solana/pools/{address}` | Single pool: price, FDV, market cap, `reserve_in_usd`, volume windows, `pool_created_at`, dex via `relationships.dex.data.id`. |
-| `GET /networks/solana/pools/{address}/ohlcv/day?aggregate=1&limit=N` | Daily candles `[ts, open, high, low, close, volumeUsd]` — price/volume history back to launch. Basis of retrospective survival. |
+| `GET /networks/solana/pools/{address}/ohlcv/day?aggregate=1&limit=N` | Daily candles `[ts, open, high, low, close, volumeUsd]` — price/volume history back to launch. Basis of retrospective survival. Verified: returns newest-first (we sort ascending), up to ~183 days even with `limit=365`; pools older than the window cannot contribute day-N points. |
 | `GET /networks/solana/tokens/{address}` | Token identity: name, symbol, decimals, image, price, FDV, `total_reserve_in_usd`, 24h volume, `launchpad_details`. |
 | `GET /networks/solana/tokens/{address}/info` | Websites, Discord/Telegram/Twitter, description. |
 | `GET /networks/solana/tokens/{address}/pools` | All pools for a token (autopsy pool picker). |
@@ -36,10 +46,12 @@ code was written. Nothing below is copied from docs alone.
   for page (10). Upgrade to Analyst plan or above…"}`. So the public
   tier exposes only the ~200 newest pools (~3 minutes of Solana
   launches at the observed rate) and the top ~200 pools per DEX.
-- **Rate limit: 30 requests/minute.** The client serializes requests
-  with a 2.1s minimum interval, retries 429/5xx with exponential
-  backoff, coalesces identical in-flight calls, and caches per
-  endpoint (new pools 45s, trending 60s, OHLCV 5min, token info 1h).
+- **Rate limit: 30 requests/minute.** The client enforces a sliding
+  window (max 24 requests per rolling 60s, max 4 in flight), retries
+  429/5xx with exponential backoff (429s wait ≥ 20s), coalesces
+  identical in-flight calls, and caches per endpoint (new pools 45s,
+  trending 60s, OHLCV 5min, token info 1h). The live dataset
+  (`src/lib/coingecko/live.ts`) is cached in memory for 3 minutes.
 - **Top holders: 401 on public tier.**
   `GET /networks/solana/tokens/{address}/top_holders` requires an API
   key. The autopsy therefore reports holder concentration as
@@ -52,15 +64,20 @@ code was written. Nothing below is copied from docs alone.
 
 Because only ~200 newest pools are visible live, true launch cohorts
 (day-30 survival of a given day's launches) cannot be read off the
-live API on the public tier. TOMBSTONE therefore uses two honest
-mechanisms, both documented on `/methodology`:
+live API on the public tier, and this app keeps no history to
+compensate. TOMBSTONE therefore uses one honest mechanism, documented
+on `/methodology`:
 
-1. **Snapshot accumulation** — the daily cron + backfill record every
-   pool seen; cohorts build over time and the store ships seeded.
-2. **Retrospective OHLCV survival** — for any pool with daily candles,
-   day-N status is derived from that day's candle (volume + close vs
-   launch close). Historical liquidity is unobservable, so the
-   liquidity leg is checked only at the latest observation.
+**Retrospective OHLCV survival** — for top pools per DEX (the
+established sample), day-N status is derived from that day's candle
+(volume + close vs launch close). Historical liquidity is
+unobservable, so the liquidity leg is checked only at the latest
+observation. The enriched subset is small (top 3 pools per DEX, by
+reserve) because the public tier allows ~30 requests/minute, so
+day-14/day-30 figures carry small n and are flagged low-confidence.
+Same-day cohort comparison in the autopsy is unavailable for the same
+reason — the report says so instead of comparing against an
+unrelated sample.
 
 ## CoinGecko API usage (for the README / judges)
 
@@ -72,7 +89,7 @@ and rate-limit. The key (when present) never leaves the server.
 ## What a CoinGecko Analyst key would unlock
 
 - Unlimited pagination (full new_pools history → true day-30 cohorts
-  without waiting for snapshots).
+  without stored history).
 - Top holders (holder-concentration section of the autopsy).
 - WebSocket streaming for the live ticker (currently polling).
-- Higher rate limits (faster backfill).
+- Higher rate limits (larger OHLCV-enriched sample, faster loads).

@@ -78,7 +78,6 @@ export default function SurvivalChart({
           dots: pts.map((p) => ({ cx: x(p.day), cy: y(p.survival as number), day: p.day, survival: p.survival as number, n: p.n })),
         };
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [visible],
   );
 

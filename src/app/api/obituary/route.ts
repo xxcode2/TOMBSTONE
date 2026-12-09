@@ -1,33 +1,29 @@
 /**
- * GET /api/obituary — latest weekly note (generated on demand from the
- * snapshot store; deterministic, no LLM). The weekly cron persists the
- * note to data/snapshots/obituary.json; this route regenerates it live
- * when no stored note exists so the page is never blank without cause.
+ * GET /api/obituary — latest weekly note, generated live on demand
+ * from the live dataset (deterministic templates, no LLM, no storage).
+ * There is no archive: without a database, past notes cannot be kept.
+ * The note is regenerated from current live data on each request
+ * (dataset cached in memory for 3 minutes).
  */
 import { NextResponse } from "next/server";
-import { promises as fs } from "fs";
-import path from "path";
-import { loadPools } from "@/lib/store/snapshots";
-import { generateObituary, type ObituaryNote } from "@/lib/obituary/generate";
+import { allPools, getLiveDataset } from "@/lib/coingecko/live";
+import { generateObituary } from "@/lib/obituary/generate";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const FILE = path.join(process.cwd(), "data", "snapshots", "obituary.json");
-
 export async function GET() {
   try {
-    const pools = await loadPools();
-    const note = generateObituary(pools);
-    let archive: ObituaryNote[] = [];
-    try {
-      const raw = await fs.readFile(FILE, "utf-8");
-      const parsed = JSON.parse(raw) as { archive?: ObituaryNote[] };
-      archive = parsed.archive ?? [];
-    } catch {
-      archive = [];
-    }
-    return NextResponse.json({ ...note, archive });
+    const ds = await getLiveDataset();
+    const note = generateObituary(allPools(ds));
+    return NextResponse.json({
+      ...note,
+      archive: [],
+      live: true,
+      persistence: "none",
+      fetchedAt: ds.fetchedAt,
+      errors: ds.errors,
+    });
   } catch (err) {
     return NextResponse.json(
       {

@@ -245,7 +245,11 @@ export interface LeagueRow {
   dexId: string;
   n: number;
   survival7d: number | null;
+  /** Pools actually measured for the 7-day figure (enriched subset). */
+  survival7dN: number;
   survival30d: number | null;
+  /** Pools actually measured for the 30-day figure (enriched subset). */
+  survival30dN: number;
   medianLifespanDays: number | null;
   deadShare: number | null;
   /** Share of the fresh sample that was already dead-on-arrival (stillborn). */
@@ -274,6 +278,8 @@ export function buildLeague(
   for (const [dexId, list] of byDex) {
     const withHistory = list.filter((p) => p.ohlcv && p.ohlcv.length > 1);
     const summary = summarizeCohort(withHistory, "all", dexId, strictness, now);
+    const curve7 = summary.curve.find((c) => c.day === 7);
+    const curve30 = summary.curve.find((c) => c.day === 30);
     const fresh = list.filter((p) => ageDays(p.createdAt, now) < 1);
     const stillborn = fresh.filter(
       (p) => verdictOf(p, "lenient").causes.includes("stillborn"),
@@ -282,11 +288,17 @@ export function buildLeague(
       dexId,
       n: list.length,
       survival7d: summary.survival7d,
+      survival7dN: curve7?.n ?? 0,
       survival30d: summary.survival30d,
+      survival30dN: curve30?.n ?? 0,
       medianLifespanDays: summary.medianLifespanDays,
       deadShare: summary.deadShare,
       stillbornShare: fresh.length > 0 ? stillborn / fresh.length : null,
-      lowConfidence: list.length < MIN_COHORT_N,
+      // A row is low-confidence when EITHER its total sample or the
+      // subset actually measured for 7-day survival is below threshold:
+      // a 100% survival computed from 2 pools must never rank as "safest".
+      lowConfidence:
+        list.length < MIN_COHORT_N || (curve7?.n ?? 0) < MIN_COHORT_N,
     });
   }
   rows.sort((a, b) => (b.survival7d ?? -1) - (a.survival7d ?? -1));

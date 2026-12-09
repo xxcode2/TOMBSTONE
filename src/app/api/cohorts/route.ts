@@ -1,13 +1,15 @@
 /**
  * GET /api/cohorts?strictness=standard|strict|lenient
- * The Graveyard dashboard payload, computed from the snapshot store
- * (seeded by scripts/backfill.ts from real GeckoTerminal data and kept
- * current by the daily snapshot cron). Never invents numbers: days with
- * no measurable pools return survival: null, and every cohort carries n.
+ * The Graveyard dashboard payload, computed LIVE from the
+ * GeckoTerminal / CoinGecko API on every (cache-TTL) refresh and held
+ * only in an in-memory cache. There is no database and no snapshot
+ * store: every number here was fetched from the API minutes ago at
+ * most. Days with no measurable pools return survival: null, and
+ * every cohort carries n. Day-14/day-30 survival is measured only
+ * over the small OHLCV-enriched subset — see the `coverage` block.
  */
 import { NextResponse } from "next/server";
-import { dataSourceLabel } from "@/lib/coingecko/client";
-import { loadMeta, loadPools } from "@/lib/store/snapshots";
+import { allPools, getLiveDataset } from "@/lib/coingecko/live";
 import {
   buildLeague,
   summarizeCohort,
@@ -27,16 +29,17 @@ export async function GET(req: Request) {
     ? (raw as Strictness)
     : "standard";
   try {
-    const pools = await loadPools();
-    const meta = await loadMeta();
+    const ds = await getLiveDataset();
+    const pools = allPools(ds);
     const now = new Date();
 
     const league = buildLeague(pools, strictness, now);
 
-    // Cohort summaries: one per (launch day, dex) for the last 14 days,
-    // plus an all-time per-dex rollup.
+    // Cohort summaries: one per (launch day, dex) for enriched pools
+    // from the last 14 days, plus nothing invented for older days.
     const byKey = new Map<string, typeof pools>();
     for (const p of pools) {
+      if (!p.ohlcv || p.ohlcv.length < 2) continue;
       const key = `${p.cohortDay}::${p.dexId}`;
       const list = byKey.get(key) ?? [];
       list.push(p);
@@ -69,13 +72,13 @@ export async function GET(req: Request) {
       fdvs.length > 0 ? fdvs[Math.floor(fdvs.length / 2)] : null;
 
     return NextResponse.json({
-      source: dataSourceLabel(),
+      source: ds.source,
       strictness,
       generatedAt: new Date().toISOString(),
+      fetchedAt: ds.fetchedAt,
+      live: true,
+      persistence: "none",
       poolsTracked: pools.length,
-      lastSnapshotAt: meta.lastSnapshotAt,
-      lastBackfillAt: meta.lastBackfillAt,
-      storeEmpty: pools.length === 0,
       league,
       cohorts,
       fresh: {
@@ -84,6 +87,12 @@ export async function GET(req: Request) {
         deadShare: fresh.length > 0 ? freshDead / fresh.length : null,
         medianFdvUsd: medianFdv,
       },
+      coverage: {
+        enrichedPools: ds.enrichedCount,
+        establishedPools: ds.established.length,
+        note: "Day-14/day-30 survival is measured only over the OHLCV-enriched subset (top pools per DEX). Small n is flagged low-confidence; nothing is extrapolated.",
+      },
+      errors: ds.errors,
     });
   } catch (err) {
     return NextResponse.json(

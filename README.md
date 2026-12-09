@@ -41,9 +41,12 @@ git clone https://github.com/xxcode2/TOMBSTONE.git
 cd TOMBSTONE
 npm install
 cp .env.example .env.local   # all values optional — see below
-npm run backfill             # seed the snapshot store with real data
 npm run dev                  # http://localhost:3000
 ```
+
+No database, no setup beyond that: all data is fetched live from the
+GeckoTerminal / CoinGecko API and held only in an in-memory cache.
+There is no backfill, no cron, no storage to configure.
 
 The app runs fully **without any API key** (GeckoTerminal public
 API). To lift the public-tier limits, add a CoinGecko API key:
@@ -54,9 +57,8 @@ COINGECKO_API_KEY=your_key_here
 ```
 
 Other optional env vars: `SOLANA_RPC_URL`,
-`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (snapshot
-mirror), `CRON_SECRET` (protects `/api/cron/*`),
-`NEXT_PUBLIC_SITE_URL`. See `.env.example`.
+`NEXT_PUBLIC_SITE_URL`. See `.env.example`. There are no storage
+credentials: the app has no database.
 
 ## How CoinGecko API is used
 
@@ -103,13 +105,9 @@ flowchart TB
   end
   subgraph server["Next.js server (Route Handlers)"]
     CL["lib/coingecko/client\nretry · cache · rate budget"]
+    LV["lib/coingecko/live\nlive dataset (in-memory only)"]
     SV["lib/survival\ndefinitions · cohorts · verdict"]
-    ST["lib/store/snapshots\nJSON store (+ optional Redis)"]
-    API["/api/pools /api/cohorts\n/api/autopsy/* /api/card/*\n/api/cron/* /api/obituary"]
-  end
-  subgraph jobs["Jobs"]
-    BF["scripts/backfill.ts\nseed last N days"]
-    CR["Vercel Cron\nsnapshot daily · weekly obituary"]
+    API["/api/pools /api/cohorts\n/api/autopsy/* /api/card/*\n/api/obituary /obituary/rss.xml"]
   end
   subgraph ui["App Router pages"]
     L["/ landing"]
@@ -120,11 +118,9 @@ flowchart TB
   end
   GT --> CL
   CG --> CL
-  CL --> API
+  CL --> LV
+  LV --> API
   SV --> API
-  ST --> API
-  BF --> ST
-  CR --> ST
   RPC --> W
   API --> ui
 ```
@@ -146,10 +142,12 @@ flowchart TB
 
 ## Limitations (honest)
 
-- The public GeckoTerminal tier caps list pagination at page 10, so
-  only the ~200 newest pools are visible live; true launch cohorts
-  accumulate via the snapshot store, and older survival days are
-  derived retrospectively from OHLCV (see Methodology).
+- **No database.** The public GeckoTerminal tier caps list pagination
+  at page 10, so only the ~200 newest pools are visible live, and
+  this app keeps no history to compensate. Day-14/day-30 survival is
+  therefore measured only over a small OHLCV-enriched subset (top
+  pools per DEX) and flagged by n; same-day cohort comparison in the
+  autopsy is unavailable and the report says so (see Methodology).
 - Historical liquidity is not available from any public endpoint:
   day-N status uses that day's volume + price retention; liquidity is
   checked only at the latest observation.
@@ -171,7 +169,6 @@ on every generated share card.
 | `npm run dev` / `npm run build` / `npm start` | Next.js |
 | `npm run lint` | ESLint |
 | `npm test` | Vitest (survival definitions, verdicts, cohort bucketing, obituary templates) |
-| `npm run backfill` | Seed `data/snapshots/` from live GeckoTerminal data |
 
 ## License
 

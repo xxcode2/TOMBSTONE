@@ -41,7 +41,7 @@ const windows = ["m5", "m15", "m30", "h1", "h6", "h24"] as const;
 function windowMap<T extends z.ZodTypeAny>(value: T) {
   return z
     .object(
-      Object.fromEntries(windows.map((w) => [w, value.optional()])) as Record<
+      Object.fromEntries(windows.map((w) => [w, value.optional()])) as unknown as Record<
         (typeof windows)[number],
         T
       >,
@@ -127,14 +127,18 @@ export type OhlcvCandle = {
 
 export function parseOhlcv(raw: unknown): OhlcvCandle[] {
   const parsed = ohlcvResponseSchema.parse(raw);
-  return parsed.data.attributes.ohlcv_list.map(([time, open, high, low, close, volumeUsd]) => ({
-    time,
-    open,
-    high,
-    low,
-    close,
-    volumeUsd,
-  }));
+  // The API returns candles newest-first; every consumer in this app
+  // treats index 0 as launch (oldest), so sort ascending by time here.
+  return parsed.data.attributes.ohlcv_list
+    .map(([time, open, high, low, close, volumeUsd]) => ({
+      time,
+      open,
+      high,
+      low,
+      close,
+      volumeUsd,
+    }))
+    .sort((a, b) => a.time - b.time);
 }
 
 export const tokenAttributesSchema = z

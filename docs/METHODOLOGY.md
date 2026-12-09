@@ -30,9 +30,13 @@ only to the latest observation (where `reserve_in_usd` is reported).
 When the source returns no reserve at all, liquidity is "unknown",
 never zero.
 
-**Launch price** is the close of the pool's first daily OHLCV candle.
-For pools first seen by the snapshot job, it is the first observed
-price.
+**Launch price** is the close of the pool's first daily OHLCV candle
+in the returned window. The API returns at most ~183 days of daily
+candles (verified live), so for pools older than that window the
+earliest candle is not the true launch candle — and day-N status is
+only measurable when the candle for that day is inside the window.
+Pools whose early days fall outside the window simply do not
+contribute day-N points; nothing is estimated for them.
 
 ## Survival curve
 
@@ -68,11 +72,14 @@ excluded from "safest/deadliest" rankings. n is always displayed.
   CoinGecko Pro onchain API when `COINGECKO_API_KEY` is set. See
   `docs/API_NOTES.md` for the verified endpoint list and limits.
 - Fresh pools: live, cached 45s. Trending: live, cached 60s.
-- Cohorts: computed from the snapshot store, seeded by
-  `scripts/backfill.ts` and refreshed by the daily snapshot cron
-  (`/api/cron/snapshot`, 02:00 UTC). The store accumulates pools over
-  time; early in the project, older survival days have small n and
-  say so.
+- Cohorts: computed live from the API on each load
+  (`src/lib/coingecko/live.ts` — fresh pools + trending + top pools
+  per DEX, with OHLCV enrichment for the most-established pools) and
+  held in an in-memory cache for 3 minutes.
+- **No database.** There are no stored snapshots, no history files,
+  no cron jobs. Every number is fetched live; restart the server and
+  everything is re-fetched. Same-day cohort comparison is unavailable
+  for this reason and the autopsy says so.
 - Public-tier limits that affect the numbers: list pagination stops
   at page 10 (~200 newest pools); top holders and security flags
   require an API key and are shown as unavailable, not estimated.

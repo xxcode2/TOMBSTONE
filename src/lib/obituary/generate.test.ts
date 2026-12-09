@@ -31,14 +31,15 @@ function pool(over: Partial<PoolRecord>): PoolRecord {
 describe("generateObituary", () => {
   it("is deterministic: same input, same note", () => {
     const pools = [pool({ address: "a" }), pool({ address: "b", dexId: "raydium" })];
-    const a = generateObituary(pools);
-    const b = generateObituary(pools);
+    const now = new Date("2026-12-09T12:00:00Z");
+    const a = generateObituary(pools, "standard", now);
+    const b = generateObituary(pools, "standard", now);
     expect(a).toEqual(b);
   });
 
-  it("never fabricates: empty store yields an honest note, not numbers", () => {
+  it("never fabricates: empty input yields an honest note, not numbers", () => {
     const note = generateObituary([]);
-    expect(note.findings.join(" ")).toMatch(/not enough|still accumulating/i);
+    expect(note.findings.join(" ")).toMatch(/not enough|too small right now/i);
     expect(note.poolsTracked).toBe(0);
     expect(note.markdown).toContain("Data by CoinGecko");
   });

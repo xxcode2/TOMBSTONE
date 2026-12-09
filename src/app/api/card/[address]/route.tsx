@@ -72,10 +72,10 @@ export async function GET(
               TOMBSTONE · SOLANA TOKEN AUTOPSY
             </div>
             <div style={{ fontSize: 64, fontWeight: 800, marginTop: 12 }}>
-              {name} {symbol}
+              {`${name} ${symbol}`}
             </div>
             <div style={{ fontSize: 26, color: "#8A93A6", marginTop: 8 }}>
-              Born {report.pool?.createdAt?.slice(0, 10) ?? "unknown"} · {age} · {lifespan}
+              {`Born ${report.pool?.createdAt?.slice(0, 10) ?? "unknown"} · ${age} · ${lifespan}`}
             </div>
           </div>
           <div
@@ -120,7 +120,7 @@ export async function GET(
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "#8A93A6" }}>
           <span>Every token leaves a record. · tombstone</span>
-          <span>Data by CoinGecko · {fmtPct(report.cohort?.survival30d) !== "—" ? `${fmtPct(report.cohort?.survival30d)} of its cohort survived 30d` : "cohort data pending"}</span>
+          <span>{`Data by CoinGecko · ${fmtPct(report.cohort?.survival30d) !== "—" ? `${fmtPct(report.cohort?.survival30d)} of its cohort survived 30d` : "cohort data pending"}`}</span>
         </div>
       </div>
     ),

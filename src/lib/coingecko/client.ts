@@ -35,8 +35,8 @@ const PRO_BASE = "https://pro-api.coingecko.com/api/v3/onchain";
 export const NETWORK = "solana";
 /** Public-tier page cap, verified live (401 past page 10). */
 export const PUBLIC_MAX_PAGE = 10;
-/** Public-tier rate limit: 30 req/min. */
-const MIN_INTERVAL_MS = 2100;
+/** Public-tier rate limit: 30 req/min. Enforced in schedule() below
+ * as a sliding window (see MAX_PER_WINDOW). */
 
 function hasProKey(): boolean {
   return Boolean(process.env.COINGECKO_API_KEY);
@@ -61,21 +61,63 @@ export function dataSourceLabel(): string {
   return hasProKey() ? "CoinGecko Pro onchain API" : "GeckoTerminal public API";
 }
 
-// --- rate budget: serialize requests, min interval between starts --------
-let lastStart = 0;
-let queue: Promise<unknown> = Promise.resolve();
+// --- rate budget: sliding window + concurrency cap ----------------------
+// Public tier: 30 req/min per IP. We stay under it with max 24 requests
+// per rolling 60s and max 4 in flight, so live pages load in seconds
+// instead of queueing one request every few seconds. 429s still back
+// off hard (see fetchJson).
+const WINDOW_MS = 60_000;
+const MAX_PER_WINDOW = 24;
+const MAX_CONCURRENT = 4;
+const requestTimes: number[] = [];
+let inFlight = 0;
+const waiters: Array<() => void> = [];
+
+async function acquireSlot(): Promise<void> {
+  for (;;) {
+    const now = Date.now();
+    while (requestTimes.length > 0 && requestTimes[0] <= now - WINDOW_MS) {
+      requestTimes.shift();
+    }
+    if (requestTimes.length < MAX_PER_WINDOW && inFlight < MAX_CONCURRENT) {
+      requestTimes.push(now);
+      inFlight += 1;
+      return;
+    }
+    const oldest = requestTimes[0] ?? now;
+    const waitMs =
+      inFlight >= MAX_CONCURRENT
+        ? 250
+        : Math.max(0, oldest + WINDOW_MS - now);
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        const i = waiters.indexOf(resolve);
+        if (i >= 0) waiters.splice(i, 1);
+        resolve();
+      }, Math.max(waitMs, 50));
+      waiters.push(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+}
+
+function releaseSlot(): void {
+  inFlight = Math.max(0, inFlight - 1);
+  const next = waiters.shift();
+  if (next) next();
+}
 
 function schedule<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(async () => {
-    const now = Date.now();
-    const wait = Math.max(0, MIN_INTERVAL_MS - (now - lastStart));
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    lastStart = Date.now();
-    return fn();
-  });
-  // Keep the queue alive even if this call rejects.
-  queue = run.catch(() => undefined);
-  return run;
+  return (async () => {
+    await acquireSlot();
+    try {
+      return await fn();
+    } finally {
+      releaseSlot();
+    }
+  })();
 }
 
 // --- in-memory cache + coalescing ----------------------------------------
@@ -95,16 +137,19 @@ const TTL_MS: Record<string, number> = {
   token_pools: 300_000,
 };
 
-async function fetchJson(url: string, attempts = 3): Promise<unknown> {
-  let delay = 1000;
+async function fetchJson(url: string, attempts = 5): Promise<unknown> {
+  let delay = 5000;
   for (let i = 0; i < attempts; i++) {
     const res = await fetch(url, { headers: headers(), cache: "no-store" });
     if (res.ok) return (await res.json()) as unknown;
     if (res.status === 429 || res.status >= 500) {
+      // 429s from the public tier can persist for a while; back off hard.
       const retryAfter = Number(res.headers.get("retry-after") ?? 0);
-      await new Promise((r) =>
-        setTimeout(r, (retryAfter > 0 ? retryAfter * 1000 : delay) + Math.random() * 500),
-      );
+      const wait =
+        res.status === 429
+          ? Math.max(retryAfter > 0 ? retryAfter * 1000 : 0, 20_000, delay)
+          : delay;
+      await new Promise((r) => setTimeout(r, wait + Math.random() * 1000));
       delay *= 2;
       continue;
     }

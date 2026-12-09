@@ -121,4 +121,33 @@ describe("buildLeague", () => {
     expect(rows.map((r) => r.dexId).sort()).toEqual(["pumpswap", "raydium"]);
     expect(rows.every((r) => r.n === 1 && r.lowConfidence)).toBe(true);
   });
+
+  it("reports the measured n behind survival figures, and flags thin measurement low-confidence", () => {
+    // Two pools with full 31-day OHLCV history, both alive at day 7.
+    const startTs = Math.floor(Date.UTC(2026, 11, 1) / 1000);
+    const mk = (address: string) =>
+      pool({
+        address,
+        createdAt: "2026-11-20T00:00:00Z",
+        cohortDay: "2026-11-20",
+        ohlcv: Array.from({ length: 20 }, (_, i) => ({
+          time: startTs - 11 * 86_400 + i * 86_400,
+          open: 0.001,
+          high: 0.001,
+          low: 0.001,
+          close: 0.001,
+          volumeUsd: 10_000,
+        })),
+      });
+    const rows = buildLeague(
+      [mk("y1"), mk("y2")],
+      "standard",
+      new Date("2026-12-09T00:00:00Z"),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].survival7d).toBe(1);
+    expect(rows[0].survival7dN).toBe(2);
+    // n=2 measured is below the 10-pool bar: must not rank as "safest".
+    expect(rows[0].lowConfidence).toBe(true);
+  });
 });

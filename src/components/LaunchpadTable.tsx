@@ -54,8 +54,14 @@ export default function LaunchpadTable({
                       ) : null}
                     </span>
                     <span className="text-right tnum">{row.n}</span>
-                    <span className="text-right tnum font-semibold text-alive">{fmtPct(row.survival7d)}</span>
-                    <span className="text-right tnum">{fmtPct(row.survival30d)}</span>
+                    <span className="text-right tnum font-semibold text-alive">
+                      {fmtPct(row.survival7d)}
+                      {row.survival7d !== null ? <span className="text-muted"> (n={row.survival7dN})</span> : null}
+                    </span>
+                    <span className="text-right tnum">
+                      {fmtPct(row.survival30d)}
+                      {row.survival30d !== null ? <span className="text-muted"> (n={row.survival30dN})</span> : null}
+                    </span>
                     <span className="text-right tnum">{row.medianLifespanDays === null ? "—" : `${row.medianLifespanDays.toFixed(1)}d`}</span>
                     <span className="text-right tnum">{fmtPct(row.stillbornShare)}</span>
                     <span className="text-right tnum text-dead">{fmtPct(row.deadShare)}</span>

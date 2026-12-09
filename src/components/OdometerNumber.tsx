@@ -18,16 +18,15 @@ export default function OdometerNumber({
   const prev = useRef(0);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setDisplay(value);
-      prev.current = value;
-      return;
-    }
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const from = prev.current;
     const start = performance.now();
+    const dur = reduced ? 0 : duration;
     let raf = 0;
     const tick = (t: number) => {
-      const p = Math.min(1, (t - start) / duration);
+      const p = dur === 0 ? 1 : Math.min(1, (t - start) / dur);
       const eased = 1 - Math.pow(1 - p, 3);
       setDisplay(from + (value - from) * eased);
       if (p < 1) raf = requestAnimationFrame(tick);

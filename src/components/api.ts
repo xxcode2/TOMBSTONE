@@ -15,13 +15,15 @@ export interface CohortsResponse {
   source: string;
   strictness: string;
   generatedAt: string;
+  fetchedAt: string;
+  live: boolean;
+  persistence: "none";
   poolsTracked: number;
-  lastSnapshotAt: string | null;
-  lastBackfillAt: string | null;
-  storeEmpty: boolean;
   league: LeagueRow[];
   cohorts: CohortSummary[];
   fresh: { n: number; stillbornShare: number | null; deadShare: number | null; medianFdvUsd: number | null };
+  coverage: { enrichedPools: number; establishedPools: number; note: string };
+  errors: string[];
 }
 
 export interface PoolsResponse {
@@ -32,7 +34,11 @@ export interface PoolsResponse {
 }
 
 export interface ObituaryResponse extends ObituaryNote {
-  archive?: ObituaryNote[];
+  archive: ObituaryNote[];
+  live: boolean;
+  persistence: "none";
+  fetchedAt: string;
+  errors: string[];
 }
 
 export type ApiStatus = "loading" | "ready" | "empty" | "error" | "rate-limited";
@@ -52,8 +58,9 @@ export function useApi<T>(url: string | null, refreshMs?: number) {
   const fetchNow = useCallback(async () => {
     if (!url) return;
     const my = ++seq.current;
-    setStatus((s) => (s === "ready" ? s : "loading"));
+    setData(null);
     setError(null);
+    setStatus("loading");
     try {
       const res = await fetch(url);
       if (my !== seq.current) return;
@@ -91,9 +98,7 @@ export function useApi<T>(url: string | null, refreshMs?: number) {
   }, [url]);
 
   useEffect(() => {
-    setData(null);
-    setError(null);
-    setStatus("loading");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount / URL change; resetting data + status to loading is intentional here.
     void fetchNow();
     if (refreshMs && refreshMs > 0) {
       const t = setInterval(() => void fetchNow(), refreshMs);

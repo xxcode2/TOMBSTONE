@@ -6,8 +6,8 @@
  * design in this build (no LLM is wired in); the note is always
  * deterministic. See docs/METHODOLOGY.md.
  */
-import { buildLeague, summarizeCohort, type PoolRecord } from "./cohorts";
-import { fmtPct, fmtUsd, type Strictness } from "./definitions";
+import { buildLeague, summarizeCohort, type PoolRecord } from "../survival/cohorts";
+import { fmtPct, fmtUsd, type Strictness } from "../survival/definitions";
 
 export interface ObituaryNote {
   weekOf: string; // YYYY-MM-DD (Monday)
@@ -32,15 +32,24 @@ function weekStart(d = new Date()): string {
 export function generateObituary(
   pools: PoolRecord[],
   strictness: Strictness = "standard",
+  now = new Date(),
 ): ObituaryNote {
-  const now = new Date();
   const weekOf = weekStart(now);
   const generatedAt = now.toISOString();
-  const league = buildLeague(pools, strictness, now).filter((r) => !r.lowConfidence);
-  const confident = league.length > 0 ? league : buildLeague(pools, strictness, now);
-
-  const best = [...confident].sort((a, b) => (b.survival7d ?? -1) - (a.survival7d ?? -1))[0] ?? null;
-  const worst = [...confident].sort((a, b) => (a.survival7d ?? 2) - (b.survival7d ?? 2))[0] ?? null;
+  // Only rank launchpads whose 7-day figure was measured over >= 10
+  // pools. A 100% survival computed from 2 pools must never be
+  // reported as "safest" — the n shown is always the measured n.
+  const rankable = buildLeague(pools, strictness, now).filter(
+    (r) => r.survival7d !== null && r.survival7dN >= 10,
+  );
+  const best =
+    rankable.length > 0
+      ? [...rankable].sort((a, b) => (b.survival7d ?? -1) - (a.survival7d ?? -1))[0]
+      : null;
+  const worst =
+    rankable.length > 0
+      ? [...rankable].sort((a, b) => (a.survival7d ?? 2) - (b.survival7d ?? 2))[0]
+      : null;
 
   // Overall 7-day survival across cohorts with history.
   const withHistory = pools.filter((p) => p.ohlcv && p.ohlcv.length > 1);
@@ -53,17 +62,17 @@ export function generateObituary(
     );
   } else {
     findings.push(
-      "No cohort has enough pools with price history to measure 7-day survival yet — snapshots are still accumulating.",
+      "No cohort has enough pools with price history to measure 7-day survival yet — the live sample is too small right now.",
     );
   }
   if (best && best.survival7d !== null) {
     findings.push(
-      `${best.dexId} is the safest launchpad this week at ${fmtPct(best.survival7d)} 7-day survival (n=${best.n}).`,
+      `${best.dexId} is the safest launchpad this week at ${fmtPct(best.survival7d)} 7-day survival (n=${best.survival7dN} measured).`,
     );
   }
   if (worst && worst.survival7d !== null && worst.dexId !== best?.dexId) {
     findings.push(
-      `${worst.dexId} is the deadliest launchpad this week at ${fmtPct(worst.survival7d)} 7-day survival (n=${worst.n}).`,
+      `${worst.dexId} is the deadliest launchpad this week at ${fmtPct(worst.survival7d)} 7-day survival (n=${worst.survival7dN} measured).`,
     );
   }
   const freshDead = pools.filter((p) => {
@@ -77,7 +86,7 @@ export function generateObituary(
   }
   while (findings.length < 3) {
     findings.push(
-      "Cohort coverage is still growing; day-14 and day-30 survival will be reported once pools tracked from launch reach those ages.",
+      "Day-14 and day-30 survival are measured only over the small OHLCV-enriched live subset; with the public tier's request limits, coverage stays thin by design.",
     );
   }
 
@@ -92,8 +101,9 @@ export function generateObituary(
     .slice(0, 3)
     .map((p) => `${p.name} (${p.dexId}) — ${fmtUsd(p.volume24hUsd)} 24h volume on ${fmtUsd(p.reserveUsd)} liquidity.`);
 
+  const curve7 = overall.curve.find((c) => c.day === 7);
   const headline =
-    overall.survival7d !== null
+    overall.survival7d !== null && (curve7?.n ?? 0) >= 10
       ? `Week of ${weekOf}: ${fmtPct(overall.survival7d)} of Solana tokens survive a week`
       : `Week of ${weekOf}: the graveyard is still counting`;
 
@@ -107,8 +117,8 @@ export function generateObituary(
     "",
     ...findings.map((f) => `- ${f}`),
     "",
-    `**Safest launchpad:** ${best?.dexId ?? "—"}${best?.survival7d !== null ? ` (${fmtPct(best.survival7d)} 7d survival, n=${best.n})` : ""}`,
-    `**Deadliest launchpad:** ${worst?.dexId ?? "—"}${worst?.survival7d !== null ? ` (${fmtPct(worst.survival7d)} 7d survival, n=${worst.n})` : ""}`,
+    `**Safest launchpad:** ${best?.dexId ?? "—"}${best && best.survival7d !== null ? ` (${fmtPct(best.survival7d)} 7d survival, n=${best.survival7dN} measured)` : ""}`,
+    `**Deadliest launchpad:** ${worst?.dexId ?? "—"}${worst && worst.survival7d !== null ? ` (${fmtPct(worst.survival7d)} 7d survival, n=${worst.survival7dN} measured)` : ""}`,
     "",
     "## Notable deaths",
     ...(dead.length > 0 ? dead.map((d) => `- ${d}`) : ["- None recorded this week."]),
