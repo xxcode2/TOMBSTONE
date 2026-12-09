@@ -11,17 +11,10 @@ import VerdictStamp from "@/components/VerdictStamp";
 import { IconWallet } from "@/components/icons";
 import Link from "next/link";
 
-const RPC_URL =
-  process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
-
 interface Holding {
   mint: string;
   uiAmount: number;
   decimals: number;
-}
-
-interface RpcTokenAccount {
-  account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number; decimals: number } } } } };
 }
 
 function HoldingRow({ holding }: { holding: Holding }) {
@@ -67,34 +60,17 @@ export default function WalletPage() {
     setLoading(true);
     setHoldings(null);
     try {
-      const res = await fetch(RPC_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getTokenAccountsByOwner",
-          params: [
-            addr,
-            { programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
-            { encoding: "jsonParsed" },
-          ],
-        }),
-      });
+      // Server-side proxy: the public Solana RPC 403s many browser
+      // clients, so /api/wallet calls it from the server (with a
+      // fallback RPC) and returns only the parsed holdings.
+      const res = await fetch(`/api/wallet/${addr}`);
       const json = (await res.json()) as {
-        result?: { value?: RpcTokenAccount[] };
-        error?: { message?: string };
+        holdings?: Holding[];
+        error?: string;
+        message?: string;
       };
-      if (json.error) throw new Error(json.error.message ?? "RPC error");
-      const accounts = json.result?.value ?? [];
-      const list: Holding[] = accounts
-        .map((a) => {
-          const info = a.account.data.parsed.info;
-          return { mint: info.mint, uiAmount: info.tokenAmount.uiAmount, decimals: info.tokenAmount.decimals };
-        })
-        .filter((h) => h.uiAmount > 0)
-        .sort((a, b) => b.uiAmount - a.uiAmount)
-        .slice(0, 10);
+      if (!res.ok) throw new Error(json.message ?? "Failed to read token accounts from the Solana RPC.");
+      const list = (json.holdings ?? []).filter((h) => h.uiAmount > 0);
       setHoldings(list);
       setCheckedAddress(addr);
     } catch (e) {
@@ -153,7 +129,8 @@ export default function WalletPage() {
         </form>
         {error ? <p role="alert" className="mt-2 text-sm text-dead">{error}</p> : null}
         <p className="mt-3 text-xs text-muted">
-          RPC endpoint: <code className="font-mono">{RPC_URL}</code> (override with NEXT_PUBLIC_SOLANA_RPC_URL).
+          Holdings are read via a server-side Solana RPC proxy (/api/wallet) — the public RPC blocks direct browser
+          calls, so the check runs on the server and returns only your token accounts.
           PnL is unavailable on the public tier — cost basis is not exposed by the free endpoints, so we do not guess it.
         </p>
       </GlassCard>
