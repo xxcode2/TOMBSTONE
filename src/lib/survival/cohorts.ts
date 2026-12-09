@@ -99,6 +99,30 @@ export function mergeRecord(old: PoolRecord, fresh: PoolRecord): PoolRecord {
   };
 }
 
+/**
+ * Derive top gainers from a pool list. No dedicated top-gainers endpoint
+ * exists on the public GeckoTerminal API (verified 2026-12-09:
+ * /top_pools 404s; /pools only sorts by h24 volume / tx count), so this
+ * ranks the union of the trending + fresh lists instead. A pool only
+ * counts with a reported 24h price change (nulls are excluded, never
+ * treated as 0) and non-zero 24h volume. Deduped by pool address.
+ */
+export function deriveTopGainers(pools: PoolRecord[], limit = 20): PoolRecord[] {
+  const seen = new Map<string, PoolRecord>();
+  for (const p of pools) {
+    if (!seen.has(p.address)) seen.set(p.address, p);
+  }
+  return [...seen.values()]
+    .filter(
+      (p) =>
+        p.priceChange24hPct !== null &&
+        p.volume24hUsd !== null &&
+        p.volume24hUsd > 0,
+    )
+    .sort((a, b) => (b.priceChange24hPct as number) - (a.priceChange24hPct as number))
+    .slice(0, limit);
+}
+
 /** Latest observation for verdict purposes. */
 export function latestObservation(pool: PoolRecord): PoolObservation {
   const retention =

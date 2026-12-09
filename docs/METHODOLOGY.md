@@ -61,6 +61,18 @@ or current age if still passing (censored — shown as "alive N days
 and counting"). Median lifespan is the median over the cohort,
 counting censored pools at their current age.
 
+## Top gainers 24h
+
+No dedicated top-gainers endpoint exists on the public GeckoTerminal
+API (verified 2026-12-09: `/top_pools` 404s; `/pools` only sorts by
+h24 volume / tx count). The list is derived live instead: the union of
+the trending list (20 pools) and the fresh list (page 1, 20 pools),
+deduped by pool address, keeping only pools with a reported 24h price
+change and non-zero 24h volume, ranked by 24h price change
+descending, top 20. Pools with no reported change are excluded — never
+treated as 0%. The CoinGecko `/coins/top_gainers_losers` endpoint is
+not used: it covers listed coins only, not onchain long-tail pools.
+
 ## Sample-size policy
 
 Cohorts with n < 10 are flagged **low confidence** everywhere and are

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLeague,
+  deriveTopGainers,
   ohlcvDayObservation,
   summarizeCohort,
   type PoolRecord,
@@ -149,5 +150,39 @@ describe("buildLeague", () => {
     expect(rows[0].survival7dN).toBe(2);
     // n=2 measured is below the 10-pool bar: must not rank as "safest".
     expect(rows[0].lowConfidence).toBe(true);
+  });
+});
+
+describe("deriveTopGainers", () => {
+  it("ranks by 24h change desc and respects the limit", () => {
+    const rows = deriveTopGainers(
+      [
+        pool({ address: "a", priceChange24hPct: 12.5, volume24hUsd: 100 }),
+        pool({ address: "b", priceChange24hPct: 250, volume24hUsd: 100 }),
+        pool({ address: "c", priceChange24hPct: -5, volume24hUsd: 100 }),
+        pool({ address: "d", priceChange24hPct: 40, volume24hUsd: 100 }),
+      ],
+      2,
+    );
+    expect(rows.map((r) => r.address)).toEqual(["b", "d"]);
+  });
+
+  it("excludes null changes and zero volume instead of treating them as 0", () => {
+    const rows = deriveTopGainers([
+      pool({ address: "a", priceChange24hPct: null, volume24hUsd: 100_000 }),
+      pool({ address: "b", priceChange24hPct: 10, volume24hUsd: 0 }),
+      pool({ address: "c", priceChange24hPct: 10, volume24hUsd: null }),
+      pool({ address: "d", priceChange24hPct: 5, volume24hUsd: 100 }),
+    ]);
+    expect(rows.map((r) => r.address)).toEqual(["d"]);
+  });
+
+  it("dedupes by pool address, keeping the first occurrence", () => {
+    const rows = deriveTopGainers([
+      pool({ address: "a", priceChange24hPct: 10, volume24hUsd: 100 }),
+      pool({ address: "a", priceChange24hPct: 99, volume24hUsd: 100 }),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].priceChange24hPct).toBe(10);
   });
 });

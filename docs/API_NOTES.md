@@ -30,6 +30,7 @@ falling back to stored data — there is nothing stored to fall back on.
 |---|---|
 | `GET /networks/solana/new_pools?page=N` | Live ticker, fresh-cohort stats. Sorted by creation desc, 20/page. |
 | `GET /networks/solana/trending_pools` | "Notable survivors" strip. Top pools by volume. |
+| _Derived from trending + fresh lists_ | Top gainers 24h, ranked by 24h price change (see `docs/METHODOLOGY.md`). |
 | `GET /networks/solana/dexes` | DEX list (raydium, orca, raydium-clmm, fluxbeam, meteora, dexlab, daos-fun, pumpswap, …). |
 | `GET /networks/solana/dexes/{dex}/pools?page=N` | Established sample per DEX — sorted by reserve desc, includes pools days/weeks old. League table + retrospective cohorts. |
 | `GET /networks/solana/pools/{address}` | Single pool: price, FDV, market cap, `reserve_in_usd`, volume windows, `pool_created_at`, dex via `relationships.dex.data.id`. |
@@ -52,6 +53,10 @@ falling back to stored data — there is nothing stored to fall back on.
   identical in-flight calls, and caches per endpoint (new pools 45s,
   trending 60s, OHLCV 5min, token info 1h). The live dataset
   (`src/lib/coingecko/live.ts`) is cached in memory for 3 minutes.
+- **No top-gainers endpoint (public tier).** `GET /networks/solana/top_pools` → **404**;
+  `GET /networks/solana/pools?sort=h24_price_change_percentage` → **400** (allowed sorts:
+  `h24_volume_usd_desc`, `h24_tx_count_desc` only). Top gainers are therefore derived live
+  from trending + fresh pools (see `docs/METHODOLOGY.md`).
 - **Top holders: 401 on public tier.**
   `GET /networks/solana/tokens/{address}/top_holders` requires an API
   key. The autopsy therefore reports holder concentration as

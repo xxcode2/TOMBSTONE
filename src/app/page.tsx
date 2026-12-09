@@ -11,6 +11,7 @@ import ErrorState from "@/components/ErrorState";
 import GlassCard from "@/components/GlassCard";
 import LiveTicker from "@/components/LiveTicker";
 import OdometerNumber from "@/components/OdometerNumber";
+import PoolTable from "@/components/PoolTable";
 import StatCard from "@/components/StatCard";
 import SurvivalChart, { colorForDex } from "@/components/SurvivalChart";
 import TokenInput from "@/components/TokenInput";
@@ -26,6 +27,8 @@ function median(values: number[]): number | null {
 export default function Home() {
   const cohorts = useApi<CohortsResponse>("/api/cohorts?strictness=standard", 120_000);
   const pools = useApi<PoolsResponse>("/api/pools?kind=new", 60_000);
+  const trending = useApi<PoolsResponse>("/api/pools?kind=trending", 60_000);
+  const gainers = useApi<PoolsResponse>("/api/pools?kind=gainers", 60_000);
 
   const league = cohorts.data?.league ?? [];
   const s7 = league.filter((r) => r.survival7d !== null && !r.lowConfidence).map((r) => r.survival7d as number);
@@ -157,6 +160,64 @@ export default function Home() {
             </p>
           </GlassCard>
         </div>
+      </section>
+
+      {/* Trending tokens */}
+      <section aria-label="Trending tokens">
+        <GlassCard label="Trending tokens">
+          <div className="mb-3 flex items-center justify-between gap-4">
+            <h2 className="font-display text-xl font-bold">Trending tokens</h2>
+            <Link href="/graveyard" className="btn btn-sm">
+              Full graveyard →
+            </Link>
+          </div>
+          <p className="mb-3 text-xs text-muted">
+            Live from /api/pools?kind=trending — the pools GeckoTerminal ranks as trending right now.
+          </p>
+          {trending.status === "loading" ? (
+            <div className="shimmer h-40 rounded-lg" />
+          ) : trending.status === "error" ? (
+            <ErrorState title="Trending tokens unavailable" message={trending.error?.message} onRetry={trending.retry} rateLimited={trending.error?.status === 429} />
+          ) : trending.data && trending.data.pools.length > 0 ? (
+            <PoolTable pools={trending.data.pools} limit={10} caption="Trending Solana pools" defaultSort="ranked" />
+          ) : (
+            <EmptyState title="No trending tokens right now" body="The trending feed returned nothing. Try again in a minute." />
+          )}
+          <p className="mt-3 text-xs text-muted">
+            <AttributionBadge /> · refreshed every 60s
+            {trending.updatedAt ? ` · last updated ${new Date(trending.updatedAt).toLocaleTimeString()}` : ""}
+          </p>
+        </GlassCard>
+      </section>
+
+      {/* Top gainers 24h */}
+      <section aria-label="Top gainers 24h">
+        <GlassCard label="Top gainers 24h">
+          <div className="mb-3 flex items-center justify-between gap-4">
+            <h2 className="font-display text-xl font-bold">Top gainers 24h (from trending + fresh pools)</h2>
+            <Link href="/graveyard" className="btn btn-sm">
+              Full graveyard →
+            </Link>
+          </div>
+          <p className="mb-3 text-xs text-muted">
+            Ranked by 24h price change among pools with a reported 24h change and non-zero 24h volume — derived live
+            from the trending + fresh lists. No dedicated gainers endpoint exists on the public API, so nothing here
+            is a pre-ranked feed.
+          </p>
+          {gainers.status === "loading" ? (
+            <div className="shimmer h-40 rounded-lg" />
+          ) : gainers.status === "error" ? (
+            <ErrorState title="Top gainers unavailable" message={gainers.error?.message} onRetry={gainers.retry} rateLimited={gainers.error?.status === 429} />
+          ) : gainers.data && gainers.data.pools.length > 0 ? (
+            <PoolTable pools={gainers.data.pools} limit={10} caption="Top gaining Solana pools in the last 24 hours" defaultSort="ranked" />
+          ) : (
+            <EmptyState title="No gainers right now" body="No pool in the trending + fresh lists has a reported 24h price change with volume. Try again in a minute." />
+          )}
+          <p className="mt-3 text-xs text-muted">
+            <AttributionBadge /> · refreshed every 60s
+            {gainers.updatedAt ? ` · last updated ${new Date(gainers.updatedAt).toLocaleTimeString()}` : ""}
+          </p>
+        </GlassCard>
       </section>
 
       {/* Curve preview */}
