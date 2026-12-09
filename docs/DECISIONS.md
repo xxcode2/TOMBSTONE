@@ -63,10 +63,12 @@ there is no path by which a number can be hallucinated into the note.
 
 ## 8. Wallet Pulse is read-only
 
-Wallet connect uses the Solana wallet adapter with no transaction
-requests and no signing. Holdings are read via public RPC
-`getTokenAccountsByOwner`; PnL is marked unavailable on the public
-tier (no wallet-PnL endpoint without a key).
+Wallet Pulse is read-only by pasted address — no wallet-adapter
+dependency (removed 2026-12-09: unused, and its web3.js peer conflict
+broke `npm install` on Vercel), no transaction requests and no signing.
+Holdings are read via public RPC `getTokenAccountsByOwner`; PnL is
+marked unavailable on the public tier (no wallet-PnL endpoint without
+a key).
 
 ## 9. Cut order if time runs short
 

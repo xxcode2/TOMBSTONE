@@ -5,15 +5,15 @@ import type { ReactNode } from "react";
 /**
  * Wallet providers wrapper.
  *
- * NOTE (dependency gap, 2026-12-09): @solana/wallet-adapter-react and
- * @solana/web3.js are listed in the task brief but are NOT installed in
- * this repo and package.json is outside this agent's ownership, so the
- * adapter providers cannot be imported (a static import would fail the
- * build). This wrapper is therefore a pass-through today; the Wallet
- * Pulse page works read-only via direct Solana JSON-RPC calls instead
- * (paste an address, no signing). Once the adapter packages are
- * installed, wrap children in ConnectionProvider + WalletProvider +
- * WalletModalProvider here.
+ * NOTE (2026-12-09): the Solana wallet-adapter packages
+ * (@solana/wallet-adapter-*, @solana/web3.js) were intentionally REMOVED
+ * from package.json — nothing in src imported them, and their peer
+ * dependency conflict (web3.js v3 vs the adapter's ^1.99.0 peer) broke
+ * `npm install` on Vercel. Wallet Pulse therefore stays read-only via
+ * direct Solana JSON-RPC calls (paste an address, no signing). To wire a
+ * real connect button later, reinstall the adapter packages at mutually
+ * compatible versions and wrap children in ConnectionProvider +
+ * WalletProvider + WalletModalProvider here.
  */
 export default function WalletProviders({ children }: { children: ReactNode }) {
   return <>{children}</>;

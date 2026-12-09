@@ -90,9 +90,11 @@ at page 10 (401 beyond); 30 req/min; top holders requires a key
   times, DEX attribution, prices, liquidity, volumes, OHLCV.
 - **Token addresses:** autopsy input validates base58 Solana mint
   addresses; every report is keyed by mint address.
-- **Wallet connect:** `/wallet` connects read-only via the Solana
-  wallet adapter (Phantom/Solflare) — no transactions, no signing.
-  Holdings are read via public RPC `getTokenAccountsByOwner`.
+- **Wallet Pulse:** `/wallet` is read-only by pasting an address — no
+  wallet-adapter dependency, no transactions, no signing. Holdings are
+  read via public RPC `getTokenAccountsByOwner` (raw JSON-RPC `fetch`).
+  (The Solana wallet-adapter packages were removed 2026-12-09: unused,
+  and their web3.js peer conflict broke `npm install` on Vercel.)
 
 ## Architecture
 
